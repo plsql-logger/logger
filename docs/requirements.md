@@ -259,14 +259,15 @@ ZIP was byte-for-byte identical to the one we tested.
 Separate Enterprise Edition PDBs passed the
 build, direct 3.1.1 upgrade and restricted fresh installation. Each PDB reported a successful SQL patch application for its RU.
 
-| Full version | Compatible setting | RU patch | Clients |
+| Full version | Compatible setting | RU patch | Client |
 |---|---|---|---|
 | `19.33.0.0.0` | `19.0.0` | 39915792 | SQL*Plus 19.33 |
-| `23.26.4.0.0` | `23.6.0` | 40007731 | SQL*Plus 23.26.4 and SQLcl 26.3.1 |
+| `23.26.4.0.0` | `23.6.0` | 40007731 | SQL*Plus 23.26.4 |
 
-Upgrade and fresh installation also passed with SQLcl on
-Oracle Database Free 26ai (VERSION_FULL `23.26.3.0.0`, COMPATIBLE `23.6.0`) and Autonomous Database Free 26ai
-with APEX 26.1.5. A Data Pump export and import into a differently named schema
+Upgrade and fresh installation also passed with SQLcl on Oracle Database Free
+and Autonomous Database Free with APEX.
+
+A Data Pump export and import into a differently named schema
 passed on both Enterprise Edition releases. The item filter and failure
 isolation passed in a live APEX session on ADB Free.
 Report the exact RU and COMPATIBLE alongside failures.
