@@ -1,0 +1,37 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build Logger release",
+      "type": "shell",
+      "command": "./build.sh",
+      "args": [
+        "${input:sqlConnection}",
+        "${input:includeReleaseFolder}"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/build"
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "sqlConnection",
+      "type": "promptString",
+      "description": "Empty build schema (user/pass@host:port/service, or /@... for wallet auth)",
+      "password": true
+    },
+    {
+      "id": "includeReleaseFolder",
+      "type": "pickString",
+      "description": "Include expanded release folder (legacy)?",
+      "options": ["N", "Y"],
+      "default": "N"
+    }
+  ]
+}

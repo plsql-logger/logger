@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="280" viewBox="0 0 1200 280" role="img" aria-labelledby="title">
+<title id="title">PL/SQL Logger — Your transaction rolled back. Your logs didn't.</title>
+
+<defs>
+ <linearGradient id="bg" x2="1" y2=".2"><stop stop-color="#11151c"/><stop offset="1" stop-color="#202631"/></linearGradient>
+ <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="7" cy="8" r="1.25" fill="#8492a8" opacity=".28"/></pattern>
+</defs>
+<rect width="1200" height="280" rx="18" fill="url(#bg)"/>
+<rect x="720" width="480" height="280" fill="url(#grid)"/>
+<g transform="translate(52 82) scale(.91)"><rect width="128" height="128" rx="28" fill="#ff514c"/>
+<path d="M25 25H45V80H103V103H25Z" fill="#171c24"/>
+<path d="M57 25H103V37H57ZM57 49H80V61H57Z" fill="#ffffff"/>
+</g>
+<g font-family="Arial, Liberation Sans, sans-serif">
+<text x="206" y="139" font-size="70" font-weight="700" letter-spacing="-2.7" fill="#fbfcff">PL/SQL Logger</text>
+<text x="209" y="193" font-size="25" fill="#ced5de">Your transaction rolled back. Your logs didn't.</text>
+</g>
+<g fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+<path stroke="#838fa0" d="M777 96h316q22 0 22-22t-22-22h-53m12-11-12 11 12 11"/>
+<path stroke="#ff514c" d="M843 96c82 0 60 88 147 88h123"/>
+<g fill="#202631" stroke="#a2adbc"><circle cx="777" cy="96" r="7"/><circle cx="975" cy="96" r="7"/></g>
+<circle cx="843" cy="96" r="9" stroke="#ff514c" fill="#202631"/>
+<circle cx="1115" cy="184" r="22" fill="#ff514c" stroke="#ff514c" stroke-opacity=".16" stroke-width="16"/>
+<path d="m1105 184 7 7 14-15" stroke="#171c24"/>
+</g>
+<g font-family="Liberation Mono, monospace" font-size="17" font-weight="bold" letter-spacing="2">
+<text x="908" y="58" fill="#c1cad6">ROLLBACK</text>
+<text x="988" y="226" fill="#ff716c">LOG STORED</text>
+</g>
+</svg>

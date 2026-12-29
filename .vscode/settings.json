@@ -1,0 +1,8 @@
+{
+  "files.associations": {
+    "*.sql": "oracle-sql",
+    "*.pkb": "oracle-sql",
+    "*.pks": "oracle-sql"
+  },
+  "sqldeveloper.format.indentation.identSpaces": 2
+}

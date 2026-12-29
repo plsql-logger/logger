@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="150" viewBox="0 0 1200 150" role="img" aria-labelledby="title">
+<title id="title">PL/SQL Logger documentation</title>
+
+<defs>
+ <linearGradient id="bg" x2="1" y2=".2"><stop stop-color="#11151c"/><stop offset="1" stop-color="#202631"/></linearGradient>
+ <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="7" cy="8" r="1.25" fill="#8492a8" opacity=".28"/></pattern>
+</defs>
+<rect width="1200" height="150" fill="url(#bg)" rx="16"/>
+<rect x="835" width="365" height="150" fill="url(#grid)"/>
+<g transform="translate(40 32) scale(.67)"><rect width="128" height="128" rx="28" fill="#ff514c"/>
+<path d="M25 25H45V80H103V103H25Z" fill="#171c24"/>
+<path d="M57 25H103V37H57ZM57 49H80V61H57Z" fill="#ffffff"/>
+</g>
+<g font-family="Arial, Liberation Sans, sans-serif">
+<text x="155" y="92" font-size="52" font-weight="bold" letter-spacing="-2" fill="#fbfcff">PL/SQL Logger</text>
+<text x="541" y="92" font-size="45" fill="#ff514c">/</text>
+<text x="581" y="92" font-size="45" letter-spacing="-1.7" fill="#dde2ed">Documentation</text>
+</g>
+<path d="M968 46h94m-94 29h146m-146 29h62" stroke="#828fa2" stroke-width="6" stroke-linecap="round"/>
+<g fill="#ff514c"><circle cx="945" cy="46" r="5"/><circle cx="945" cy="75" r="5"/><circle cx="945" cy="104" r="5"/></g></svg>

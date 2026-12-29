@@ -1,0 +1,38 @@
+*.orig
+_tmp*
+source/packages/logger_no_op.pkb
+releases/*
+
+# Build & test output
+build/logs/
+build/*.log
+build/tmp/
+tests/logs/
+tests/cache/
+tests/tmp/
+tests/*.log
+/.local/
+
+# SQL*Plus / SQLcl artifacts
+*.lst
+*.spool
+afiedt.buf
+login.sql
+
+# Editor artifacts
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# AI / agent tooling (local only, never publish)
+.claude/
+.codex/
+.agents/
+
+# Local notes
+TODO.md
+.spec/
+/review/
+/.sunfire/
