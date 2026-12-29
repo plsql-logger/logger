@@ -3,8 +3,11 @@
 # Architectural decision log
 
 See the [decision history since 3.1.1](history.md) for individual changes,
-trade-offs, superseded approaches and upgrade implications. Update it with
-each change, including fixes that do not require a separate ADR.
+trade-offs, superseded approaches and upgrade implications. Update the
+history when Logger's behavior changes or when you make or revise a
+technical decision. Include bug fixes that change behavior even if they
+need no separate ADR. Edits to wording, formatting or comments alone
+need no history entry.
 
 Each topic has one current decision. Each Markdown record describes the context,
 options considered, decision, rationale, consequences and verification.

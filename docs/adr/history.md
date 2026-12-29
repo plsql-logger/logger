@@ -1641,10 +1641,10 @@ actually ran and preserve the first failure.
 
 ## Release evidence
 
-These runs tested different development builds. Each result belongs to
-the change and environment described here. Counts change as scenarios
-are added or consolidated. For the supported versions and the current
-test scope see [database compatibility](../requirements.md#database-compatibility).
+The [final compatibility matrix](#upgrade-and-application-compatibility-evidence)
+covers the source tree tagged `v27.1.0`. Earlier runs used development builds.
+Their counts vary as scenarios were added or consolidated. For supported
+versions and test scope, see [database compatibility](../requirements.md#database-compatibility).
 
 [ADR-0005](ADR-PLSQL-LOGGER-0005-use-rerunnable-state-aware-installation.md) · [ADR-0011](ADR-PLSQL-LOGGER-0011-keep-build-and-test-cores-provider-independent.md) · [ADR-0015](ADR-PLSQL-LOGGER-0015-preserve-test-settings-and-report-failures.md)
 
@@ -1765,12 +1765,17 @@ and 23.26.4 and with SQLcl.
 
 ### Upgrade and application compatibility evidence
 
-- **Compatibility matrix.** The upgrade and restricted installation passed 84 checks each on
-  19.33 and 23.26.4 with SQL*Plus, and 156 on Oracle Free and ADB Free with SQLcl.
-  The comparison with 3.1.1, the installer checks and the Data Pump copy passed on
-  both Enterprise Edition releases. The 19.33 server ran in Berlin time. The
-  [live APEX checks](#verification-in-a-live-apex-session) passed again on ADB Free. A script now creates
-  their application. Snapshots also work if the Logger owner belongs to no workspace.
+The final compatibility matrix for 27.1.0 passed all 312 steps across four
+environments. Each passed 78 steps, with 48 for the upgrade from 3.1.1 and
+30 for a fresh installation with restricted privileges. The two Enterprise
+Edition runs used SQL*Plus on 19.33 and 23.26.4. Oracle Free and ADB Free
+each ran with SQLcl.
+
+Separate checks covered the 3.1.1 comparison, installer safeguards and
+Data Pump on both Enterprise Edition versions. The
+[live APEX checks](#verification-in-a-live-apex-session) passed on ADB Free.
+The test script creates its own application. Snapshots also work when the
+Logger owner belongs to no workspace.
 
 ## Documentation and maintenance
 
@@ -1833,7 +1838,7 @@ also preserves earlier choices that explain a migration or a trade-off.
   [development note](../ai-assisted-development.md). Verify guide claims
   against implementation details including legacy levels, owner-only
   operations, unconverted timestamps, compile flags and plugin names.
-  Keep the reasons and verification for each change together, even
+  Keep the rationale and verification for each decision together, even
   when several attempts were needed to preserve 3.1.1 behavior.
 
 ---
