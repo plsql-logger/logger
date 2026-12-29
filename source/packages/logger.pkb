@@ -13,10 +13,10 @@ as
   -- $$LOGGER_DEBUG
   --  Only to be used during development of logger
   --  Primarily used for dbms_output.put_line calls
-  --  Part of #64
+  -- Internal diagnostics are independent of the application log level.
   --
   -- $$LOGGER_PLUGIN_<TYPE> : For each type of plugin
-  --  Introduced with #46
+  -- logger_configure sets these flags from the plugin preferences.
   --  $$LOGGER_PLUGIN_ERROR
   --
 
@@ -42,7 +42,7 @@ as
   g_timer_index tab_timer_index;
   g_excluded_items sys.odcivarchar2list := sys.odcivarchar2list();
 
-  -- #46
+  -- Row passed to the error plugin after a successful insert.
   g_plug_logger_log_error rec_logger_log;
 
   g_in_plugin_error boolean := false;
@@ -52,7 +52,7 @@ as
   g_failures number := 0;
   g_can_update_logger_prefs boolean := false;
 
-  -- #5
+  -- Session default for calls that omit the correlation ID.
   g_ref_id varchar2(255);
 
   -- CONSTANTS
@@ -62,7 +62,7 @@ as
   gc_timestamp_tz_format constant varchar2(255) := gc_timestamp_format || ' TZR';
   gc_unit_name_max_bytes constant pls_integer := 255;
 
-  -- #113 Preference names
+  -- Preference names
   gc_pref_level constant logger_prefs.pref_name%type := 'LEVEL';
   gc_pref_include_call_stack constant logger_prefs.pref_name%type := 'INCLUDE_CALL_STACK';
   gc_pref_protect_admin_procs constant logger_prefs.pref_name%type := 'PROTECT_ADMIN_PROCS';
@@ -83,7 +83,7 @@ as
 
   -- *** PRIVATE ***
 
-  -- #184
+  -- Level validation also accepts names used only for log entries.
   function is_valid_level(p_level in varchar2)
     return boolean
   as
@@ -91,7 +91,7 @@ as
     return convert_level_char_to_num(p_level) >= g_off;
   end is_valid_level;
 
-  -- #184
+  -- List the accepted names in validation errors.
   function get_all_level_names(p_delimiter in varchar2 default ', ')
     return varchar2
   as
@@ -720,7 +720,7 @@ as
     $else
       l_id := logger_logs_seq.nextval;
 
-      if lengthb(l_text) > 4000 then -- #109 Using lengthb for multibyte characters
+      if lengthb(l_text) > 4000 then -- The limit is in bytes, including for multibyte text.
         if l_extra is null then
           l_extra := l_text;
         else
@@ -2115,7 +2115,7 @@ as
       g_can_update_logger_prefs := true;
 
       if l_pref_type = logger.g_pref_type_logger then
-        -- #184: validate and route LOGGER-type preference updates
+        -- Validate changes to built-in Logger preferences.
         if admin_security_check then null; end if;
 
         -- Other sessions compare in binary form, so store exact names and values.
@@ -2463,12 +2463,12 @@ as
       display_output('Pref by client_id expire hours',
         case when l_expiry is null then 'MISSING: LOGGER.PREF_BY_CLIENT_ID_EXPIRE_HOURS' else l_expiry || ' hours' end);
 
-      -- #46 Only display plugins if enabled
+      -- Show the plugin only when compiled in.
       $if $$logger_plugin_error $then
         display_output('PLUGIN_FN_ERROR',get_pref(logger.gc_pref_plugin_fn_error));
       $end
 
-      -- #64
+      -- Warn if this build includes internal debugging.
       $if $$logger_debug $then
         display_output('LOGGER_DEBUG',get_pref(logger.gc_pref_logger_debug) || '   *** SHOULD BE TURNED OFF!!! SET TO FALSE ***');
       $end
@@ -2548,7 +2548,7 @@ as
         l_ctx := l_ctx || ', CURRENT_USER: '||sys_context('USERENV','CURRENT_USER');
         l_ctx := l_ctx || ', SESSION_USER: '||sys_context('USERENV','SESSION_USER');
 
-        -- #29 SYS_CONTEXT and APEX are entry-type labels, not filter thresholds;
+        -- SYS_CONTEXT and APEX label entries and cannot act as filter thresholds.
         -- set_level('SYS_CONTEXT'/'APEX') is meaningless so remap to DEBUG.
         -- TIMING remains a valid threshold for explicit p_level => g_timing.
         if l_level in (logger.g_apex_name, logger.g_sys_context_name) then
@@ -2718,7 +2718,7 @@ as
     return to_char(p_val, gc_timestamp_tz_format);
   end tochar;
 
-  -- #119: Return null for null booleans
+  -- Preserve NULL when converting a BOOLEAN.
   function tochar(
     p_val in boolean)
     return varchar2
@@ -2954,7 +2954,7 @@ as
     raise_application_error(-20000, 'get_plugin_rec: unsupported logger_level ' || p_logger_level);
   end get_plugin_rec;
 
-  -- #5: package variable is per-session; visible inside autonomous_transaction (same session)
+  -- Autonomous transactions share the session correlation ID.
   procedure set_ref_id(p_ref_id in logger_logs.ref_id%type) is
   begin
     $if $$no_op $then
@@ -2964,7 +2964,7 @@ as
     $end
   end set_ref_id;
 
-  -- #5
+  -- Clear the default before reusing a pooled session.
   procedure clear_ref_id is
   begin
     $if $$no_op $then

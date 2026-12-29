@@ -113,12 +113,12 @@ lob (extra) store as (cache logging)
 
   -- 2.2.0
   -- Add additional columns
-  -- #51
+  -- Session ID of the caller.
   l_new_col.column_name := 'SID';
   l_new_col.data_type := 'NUMBER';
   l_new_cols(l_new_cols.count+1) := l_new_col;
 
-  -- #25
+  -- Client information from the session.
   l_new_col.column_name := 'CLIENT_INFO';
   l_new_col.data_type := 'VARCHAR2(64)'; -- taken from v$session.client_info
   l_new_cols(l_new_cols.count+1) := l_new_col;
@@ -153,7 +153,7 @@ begin
 end;
 /
 
--- #5: caller-provided correlation ID
+-- Caller-provided correlation ID.
 declare
   l_count pls_integer;
 begin

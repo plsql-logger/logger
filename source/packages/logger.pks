@@ -74,7 +74,7 @@ as
   g_sys_context constant number := 64;
   g_apex constant number := 128;
 
-  -- #44
+  -- Level names used in preferences and status output.
   g_off_name constant varchar2(30) := 'OFF';
   g_permanent_name constant varchar2(30) := 'PERMANENT';
   g_error_name constant varchar2(30) := 'ERROR';
@@ -89,17 +89,17 @@ as
   gc_empty_tab_param tab_param;
   pragma deprecate(gc_empty_tab_param, 'Omit p_params or use a local logger.tab_param.');
 
-  -- #54: Types for log_apex_items
+  -- Item selections for log_apex_items.
   g_apex_item_type_all constant varchar2(30) := 'ALL'; -- Application items and page items
   g_apex_item_type_app constant varchar2(30) := 'APP'; -- All application items
   g_apex_item_type_page constant varchar2(30) := 'PAGE'; -- All page items
   -- To log items on a particular page, just enter the page number
 
-  -- #127
+  -- Reserved preference namespace.
   -- Note to developers: This is only for internal Logger code. Do not use this as part of your code.
   g_pref_type_logger constant logger_prefs.pref_type%type := 'LOGGER'; -- If this changes need to modify logger_prefs.sql as it has a dependancy.
 
-  -- #184 Used by biu_logger_prefs trigger to allow set_pref to write LOGGER-type prefs
+  -- The trigger checks this flag before accepting writes from set_pref.
   function can_update_logger_prefs return boolean
     accessible by (trigger biu_logger_prefs);
 
@@ -369,13 +369,13 @@ as
     p_pref_type in logger_prefs.pref_type%type default logger.g_pref_type_logger)
     return varchar2;
 
-  -- #103
+  -- Set a built-in or custom preference.
   procedure set_pref(
     p_pref_type in logger_prefs.pref_type%type,
     p_pref_name in logger_prefs.pref_name%type,
     p_pref_value in logger_prefs.pref_value%type);
 
-  -- #103
+  -- Only custom preferences can be deleted.
   procedure del_pref(
     p_pref_type in logger_prefs.pref_type%type,
     p_pref_name in logger_prefs.pref_name%type);

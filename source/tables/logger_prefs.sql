@@ -154,9 +154,9 @@ begin
       select 'INCLUDE_CALL_STACK' pref_name, 'TRUE' pref_value from dual union
       select 'PREF_BY_CLIENT_ID_EXPIRE_HOURS' pref_name, '12' pref_value from dual union
       select 'INSTALL_SCHEMA' pref_name, sys_context('USERENV','CURRENT_SCHEMA') pref_value from dual union
-      -- #46
+      -- Leave the error plugin disabled until configured.
       select 'PLUGIN_FN_ERROR' pref_name, 'NONE' pref_value from dual union
-      -- #64
+      -- Internal debugging is separate from the DEBUG log level.
       select 'LOGGER_DEBUG' pref_name, 'FALSE' pref_value from dual
       ) d
       on (p.pref_type = 'LOGGER' and p.pref_name = d.pref_name)

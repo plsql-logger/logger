@@ -33,7 +33,7 @@ begin
   $if $$logger_no_op_install $then
     null;
   $else
-    -- #184: direct table edits are blocked; all changes must go through logger.set_pref
+    -- Route preference writes through logger.set_pref.
     if not logger.can_update_logger_prefs then
       raise_application_error(-20001, 'Can not update logger_prefs directly. Use logger.set_pref instead.');
     end if;
@@ -62,8 +62,8 @@ begin
       :new.pref_value := 'NONE';
     end if;
 
-    -- #103
-    -- Only predefined preferences and Custom Preferences are allowed
+    -- Custom names belong outside the reserved LOGGER namespace.
+    -- Check built-in preference names against the allowlist.
     if :new.pref_type = logger.g_pref_type_logger
       and not (
         is_numeric_logger_pref_name(:new.pref_name)

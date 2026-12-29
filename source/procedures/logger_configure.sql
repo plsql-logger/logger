@@ -37,12 +37,12 @@ begin
 
   l_variables := l_variables||'APEX:'||l_apex||',';
 
-  -- #64: Support to run Logger in debug mode
+  -- Read the internal debug setting before compiling the package.
 
-  -- #127
-  -- Since this procedure will recompile Logger, if it directly references a variable in Logger
-  -- It will lock itself while trying to recompile
-  -- Work around is to pre-store the variable using execute immediate
+  -- Avoid a static dependency on the package being recompiled.
+  -- A direct reference would lock the package during compilation.
+  -- Read the preference namespace with dynamic SQL instead.
+  -- Keep the value locally for the queries below.
   execute immediate 'begin :x := logger.g_pref_type_logger; end;' using out l_pref_type_logger;
 
   begin
@@ -60,8 +60,8 @@ begin
   end if;
 
 
-  -- #46
-  -- Handle plugin settings
+  -- Derive one conditional compilation flag per plugin preference.
+  -- NONE disables the corresponding plugin.
   for x in (
     select
       'LOGGER_' ||
