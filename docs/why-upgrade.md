@@ -85,6 +85,13 @@ Existing positional calls keep their argument order. For example,
 argument of `logger.ins_logger_logs` receives the ID. Review these operational
 changes before replacing the package.
 
+- On Standard Edition 2 and other installations without a PL/SQL function
+  result cache, even suppressed calls can cost more because Logger reads
+  preferences from tables. Review the [measurements on Oracle Free](upgrade.md#global-application-context)
+  if your application logs frequently at disabled levels.
+- Upgrades preserve existing LOB storage settings. New installations use
+  `CACHE LOGGING` for `EXTRA` and APEX `ITEM_VALUE`. If you often log long
+  messages or parameters, [check your LOB settings](operations.md#storage-of-large-values).
 - New timestamps are UTC. Historical values remain untouched. Review
   [optional conversion](upgrade.md#utc-timestamps-and-optional-conversion)
   before relying on time-window views and purge cutoffs. Your own alerts must
@@ -97,13 +104,13 @@ changes before replacing the package.
 - Check [retention](logger-api.md#purge) before enabling scheduled cleanup.
   A category needs to meet the purge minimum even when it has its own age limit.
 - Upgrades revoke UPDATE on LOGGER_PREFS and DELETE on LOGGER_LOGS from other
-  users. Replace such direct changes with calls to the package. If an own archive
-  job deletes entries, grant DELETE again after the upgrade.
+  users. Use the package to change preferences. If an archive job needs to
+  delete log entries, grant DELETE again after the upgrade.
 - In regular installations, direct INSERT and UPDATE on LOGGER_PREFS fail
   with ORA-20001 even for the owner. Use `logger.set_pref` and `logger.set_level` in scripts.
-- LOGGER_LOGS has the new columns REF_ID and ERROR_CODE. Rename own columns of the
-  same name before the upgrade, because Logger fills them from now on. Name the columns in
-  archive jobs such as `insert into archive select * from logger_logs`.
+- If you added custom columns named REF_ID or ERROR_CODE to LOGGER_LOGS,
+  rename them before upgrading. Logger now uses both names. In archive jobs,
+  list columns explicitly instead of using `insert into archive select * from logger_logs`.
 - A failed insert no longer raises an error in the application, for example when
   the tablespace is full. Check `logger.last_log_status` or monitor that new
   entries arrive.

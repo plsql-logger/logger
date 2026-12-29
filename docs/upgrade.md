@@ -199,10 +199,26 @@ installer adds an empty column. It cannot recover previously discarded values.
 
 ## Global Application Context
 
-Logger uses the PL/SQL function result cache for preferences. A cache miss
-reads the underlying tables. Without a result cache, such as in Standard Edition 2,
-every call reads them. In our tests a suppressed call then took about 15 µs instead
-of 3 µs, and about 40 µs instead of 9 µs in sessions with a client identifier, such as APEX. Logger checks client expiry on every lookup.
+Logger uses the PL/SQL function result cache for preferences. Without it,
+as on Standard Edition 2 (SE2), each level check reads the preference
+tables. This can increase the cost of calls that produce no log entry.
+Logger checks client override expiry on every lookup.
+
+We measured the same Logger build on Oracle Free 23.26.3 with the cache
+enabled and bypassed. The table shows median microseconds per operation.
+
+| Operation | Cache enabled | Cache bypassed |
+| --- | ---: | ---: |
+| Suppressed log call without a client identifier | 3.88 | 15.27 |
+| `ok_to_log` check for DEBUG with a client identifier, no override and global ERROR | 9.01 | 39.65 |
+
+An [earlier build of this fork](adr/history.md#why-the-global-application-context-was-retired)
+using the global application context took 5.97 µs per suppressed log call
+in a separate test. We did not benchmark SE2 or compare these results
+directly with OraOpenSource Logger 3.1.1. If your application makes frequent
+calls at disabled levels, repeat the [cache measurements](adr/history.md#measuring-the-integrated-cache)
+on your target database before upgrading.
+
 Installation, reconfiguration and removal leave application contexts and
 existing `CREATE ANY CONTEXT` grants alone. New owners need no such privilege.
 Running `validate_logger` replaces legacy compile flags on the specification and

@@ -245,8 +245,13 @@ respective lines. These targets do not certify every intermediate RU.
 Optional integrations such as APEX and native SQL BOOLEAN depend on the
 features available in the target database.
 
-**Test evidence for 27.1.0.** The runs below used the release candidate, except
-where noted. See the [decision history](adr/history.md#upgrade-and-application-compatibility-evidence).
+**Test evidence for 27.1.0.** The [compatibility matrix](adr/history.md#upgrade-and-application-compatibility-evidence)
+ran on the source tree tagged `v27.1.0`. We also downloaded the release ZIP
+from the GitHub draft and verified that every extracted file matched the
+local reference build. We ran the 3.1.1 compatibility checks and Data Pump
+tests on both Enterprise Edition versions using that ZIP. The published
+ZIP was byte-for-byte identical to the one we tested.
+
 Separate Enterprise Edition PDBs passed the
 build, direct 3.1.1 upgrade and restricted fresh installation. Each PDB reported a successful SQL patch application for its RU.
 
