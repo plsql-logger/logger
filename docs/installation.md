@@ -2,7 +2,7 @@
 
 # Installation guide
 
-[Before you start](#before-running-a-script) · [New schema](#install-into-a-new-schema) · [Existing schema](#install-into-an-existing-schema) · [No-op](#no-op-option-for-production-environments) · [Uninstall](#uninstall)
+[Before you start](#before-running-a-script) · [Production](#production-checklist) · [New schema](#install-into-a-new-schema) · [Existing schema](#install-into-an-existing-schema) · [No-op](#no-op-option-for-production-environments) · [Uninstall](#uninstall)
 
 Upgrading from OraOpenSource Logger 3.1.1? Read [Before running a script](#before-running-a-script),
 then follow the [upgrade guide](upgrade.md). Settings, maintenance and Data Pump are
@@ -88,6 +88,26 @@ name only. Use the [upgrade check](upgrade.md#upgrade-steps) to exercise
 the callback. The no-op installer skips this check until you switch back
 to the regular installation.
 
+## Production checklist
+
+Before applications start writing to a regular Logger installation, check the following.
+
+- **Storage.** Choose a dedicated tablespace or set a finite quota for the
+  Logger owner on a shared tablespace. Monitor both quota usage and
+  [free space](operations.md#space-and-memory-limits).
+- **Log level.** A fresh installation starts at `DEBUG`. Choose a
+  [global level](operations.md#configuration) that suits your workload.
+  A common starting point is `ERROR`, with temporary client overrides for
+  troubleshooting.
+- **Retention.** By default, purge removes `DEBUG`, `TIMING`, `SYS_CONTEXT`
+  and `APEX` entries older than 7 days, measured from midnight UTC.
+  `INFORMATION`, `WARNING` and `ERROR` accumulate indefinitely under this
+  policy. Both `purge` and `purge_all` preserve `PERMANENT` entries.
+- **Maintenance.** Run `exec logger.status` as the owner. Verify the
+  [purge and client cleanup schedules](operations.md#maintenance) and
+  monitor successful runs. Schedule missing or disabled jobs externally
+  if you need that cleanup.
+
 ## Install into a new schema
 
 Run `create_user.sql` as a provisioning administrator only for a new owner.
@@ -97,8 +117,10 @@ account remains for administrative review.
 For a restricted owner, ask your DBA for a schema with quota and the base privileges
 in [the next section](#install-into-an-existing-schema).
 
-The optional `create_user.sql` helper provisions a fully featured owner,
-including the optional CREATE JOB privilege.
+The optional `create_user.sql` helper grants `CREATE JOB` and **unlimited quota**
+on the default tablespace you specify. Its password argument may remain in
+your SQL client's command history. If your client records commands, use your
+DBA's secure provisioning process instead.
 
 1. Connect with SQLcl, SQL*Plus or SQL Developer as SYSTEM or a user with the DBA role.
 2. Run:
