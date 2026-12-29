@@ -2,6 +2,13 @@
 
 # Changelog
 
+## Unreleased
+
+- Added a [production checklist](docs/installation.md#production-checklist)
+  covering storage, log levels, retention and scheduled maintenance.
+- Enabled [private vulnerability reporting](https://github.com/plsql-logger/logger/security)
+  on GitHub and documented how to report suspected vulnerabilities.
+
 ## 27.1.0
 
 The first public release of the fork supports a direct upgrade from
