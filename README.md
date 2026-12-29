@@ -76,9 +76,12 @@ and [how to run the tests](tests/README.md).
 
 ## About this fork
 
-Tyler Muth created Logger and OraOpenSource maintained it. This fork
-builds on OraOpenSource Logger 3.1.1. We reviewed every issue that was
-open in the OraOpenSource repository at the time of the fork.
+Tyler Muth created Logger. Martin D'Souza, Alex Nuijten and other contributors
+helped develop [OraOpenSource Logger](https://github.com/OraOpenSource/Logger).
+This fork builds on their work and is based on OraOpenSource Logger 3.1.1.
+
+We reviewed every issue that was open in the OraOpenSource repository at
+the time of the fork.
 The [changelog](CHANGELOG.md) covers what changed. The [decision history](docs/adr/history.md#reviewing-the-upstream-issues)
 explains what we changed, what we kept and why.
 
