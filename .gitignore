@@ -27,6 +27,8 @@ login.sql
 Thumbs.db
 
 # AI / agent tooling (local only, never publish)
+/AGENTS.md
+/CLAUDE.md
 .claude/
 .codex/
 .agents/

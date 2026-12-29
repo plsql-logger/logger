@@ -208,7 +208,7 @@ reject_template build/build.sh 's/guard_block CREATE check_indexes/guard_block I
 reject_template build/build.sh 's/guard_header NOOP/guard_header INSTALL/' 'Invalid guard layout'
 reject_template build/build.sh 's/guard_header UNINSTALL/guard_header INSTALL/' 'Invalid guard layout'
 
-# The original Review 4 formatting changes are harmless.
+# Formatting changes in the templates must not break the build.
 sed -i 's/:= @LOGGER_/:=  @LOGGER_/' source/install/check_indexes.sql
 sed -i 's/^begin$/  begin  /' "$validator"
 build_product reformatted

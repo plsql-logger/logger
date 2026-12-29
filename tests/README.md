@@ -607,9 +607,8 @@ the jobs above. Run the separate 19c, Enterprise Edition, ADB Free and
 APEX checks on the final tree. Compare the extracted draft with the
 local reference build, then use the downloaded draft ZIP for upgrade
 compatibility and Data Pump on both Enterprise Edition versions.
-Pass the path explicitly to the runner. With `systemd-run`, include
-`--setenv="RELEASE_ZIP=$RELEASE_ZIP"` and verify the digest inside the
-container. Keep the matching checksum file next to the ZIP.
+Verify that the ZIP used in each test matches the SHA-256 checksum
+attached to the draft. Keep the matching checksum file next to the ZIP.
 
 ## Shell contracts
 

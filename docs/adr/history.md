@@ -1714,7 +1714,7 @@ versions and test scope, see [database compatibility](../requirements.md#databas
   All 57 files matched across the two SQL*Plus builds and the shared
   SQLcl build. The 19.33 and 23.26.4 Enterprise Edition runs
   [on both database lines](#independent-checks-on-both-database-lines) predate
-  this candidate. Tagging and publication remain separate.
+  this build.
 
 ### Verifying the SQL client and deployment variants
 
@@ -1830,9 +1830,6 @@ also preserves earlier choices that explain a migration or a trade-off.
   does not remove the explanation. Record subsequent decisions with their
   compatibility impact and evidence. Keep release notes focused on changes
   users need to act on.
-- **Local review files.** Restrict the review directory exclusion
-  to the repository root. Nested review directories can contain project
-  files. Keep the existing rules for local TODO and specification notes.
 - **Reviewable guidance.** Keep internal review reports local. Document
   independent checks and maintainer responsibility in the
   [development note](../ai-assisted-development.md). Verify guide claims
