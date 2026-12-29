@@ -65,8 +65,8 @@ they are unless you migrate them.
 
 ## Database support
 
-Start new projects on **Oracle Database 23ai (23.x)**.
-Here, 23ai refers to the 23.x release family, including updates marketed as 26ai.
+Start new projects on **Oracle AI Database 26ai (23.x)**.
+Like its predecessor Oracle Database 23ai, it reports a 23.x version number.
 Oracle Database 19c remains supported for existing applications.
 On either platform, use the latest patches in development, test and
 production. Support covers Release Updates published in the last twelve months.

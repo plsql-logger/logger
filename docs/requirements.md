@@ -223,8 +223,12 @@ Verification status: `automated`.
 ## Database compatibility
 
 **Database choice.** Logger supports new installations and upgrades on both
-Oracle Database 19c and Oracle AI Database 26ai (23.x). Deploy new applications
-on 26ai. Prepare the move for applications that still run on 19c.
+Oracle Database 19c and Oracle AI Database 26ai (23.x). Start new projects
+on 26ai and plan migration for applications still running on 19c.
+
+Oracle AI Database 26ai follows Oracle Database 23ai in the same 23.x
+release family. When checking compatibility, use the full version number
+reported by the database.
 
 **Future of 19c.** Core development follows the latest 26ai release. We expect
 to support 19c for as long as Oracle publishes Release Updates for it. The RU
