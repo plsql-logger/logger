@@ -3,6 +3,8 @@ name: Bug report
 about: Report a reproducible problem with PL/SQL Logger.
 ---
 
+<!-- Suspected vulnerability? Report it privately at https://github.com/plsql-logger/logger/security instead. -->
+
 ## Summary
 
 <!-- Describe the problem and its impact. -->

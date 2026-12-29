@@ -7,6 +7,9 @@ requests are welcome.
 
 ## Reporting issues and requesting features
 
+For suspected vulnerabilities, [report privately on GitHub](https://github.com/plsql-logger/logger/security).
+Keep security reports out of public issues and pull requests.
+
 Before opening an issue, search the existing
 [issues](https://github.com/plsql-logger/logger/issues) and
 [pull requests](https://github.com/plsql-logger/logger/pulls).
@@ -30,8 +33,9 @@ plugin, or add-on without weakening the core should generally live there.
 
 ## Before making a change
 
-- Open an issue before a substantial API, schema, compatibility, security, or
-  architectural change so its scope and trade-offs can be discussed first.
+- For substantial API, schema, compatibility, security, or architectural
+  changes, discuss scope and trade-offs in an issue first. Use the private
+  reporting channel above for suspected vulnerabilities.
 - Keep changes focused. Separate unrelated cleanup from the behavior being
   proposed.
 
