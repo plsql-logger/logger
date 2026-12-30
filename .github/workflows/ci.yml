@@ -39,13 +39,7 @@ jobs:
             exit 1
           fi
       - name: Run shell contracts
-        shell: bash
-        run: |
-          for test in tests/*-contract-test.sh; do
-            echo "::group::$test"
-            bash "$test"
-            echo "::endgroup::"
-          done
+        run: make test-contracts
 
   oracle:
     name: Oracle Free (upgrade and fresh install)

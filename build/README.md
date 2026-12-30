@@ -6,6 +6,10 @@ Assembles the release artifact, validates the installation, and generates the un
 
 ## Usage
 
+From the repository root, `make build` runs the build script with the
+exported `LOGGER_CONNECT` connection. For custom options or without GNU
+Make, invoke the script directly.
+
 ```bash
 ./build/build.sh --connect "$BUILD_CONNECT"
 ./build/build.sh --connect /@logger_build --output-zip /tmp/logger.zip

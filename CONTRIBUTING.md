@@ -41,6 +41,10 @@ plugin, or add-on without weakening the core should generally live there.
 
 ## Development workflow
 
+Run `make help` from the repository root for [optional build and test
+shortcuts](tests/README.md#make-shortcuts). Start with `make test-contracts`
+to check the shell scripts without Oracle.
+
 1. Create a branch from the current default branch.
 2. Change source files under `source/`; do not edit generated release artifacts.
 3. Add focused regression coverage for changed behavior.

@@ -14,6 +14,30 @@ On shared hosts use a wallet alias, or set `LOGGER_CONNECT` or
 `LOGGER_ADMIN_CONNECT` instead of `--connect` or `--admin-connect`. The scripts
 themselves send every login to the SQL client on standard input.
 
+## Make shortcuts
+
+From the repository root, run `make` or `make help` to list the commands.
+GNU Make is optional. The scripts below also work directly and accept
+additional options such as `--release-zip`.
+
+| Command | What it runs | Required connection |
+| --- | --- | --- |
+| `make test-contracts` | [Shell contracts](#shell-contracts) | None |
+| `make lint` | ShellCheck on the Bash scripts (warnings and errors) | None |
+| `make build` | Release ZIP build via `build/build.sh` | `LOGGER_CONNECT` |
+| `make test` | [Functional tests](#one-empty-schema) | `LOGGER_CONNECT` |
+| `make test-performance` | Performance tests in one schema | `LOGGER_CONNECT` |
+| `make test-full` | [Upgrade and fresh install](#admin-integration-tests) with `--full-matrix` | `LOGGER_ADMIN_CONNECT` |
+
+Export the required connection in your shell. Use a disposable empty schema
+for `LOGGER_CONNECT`. Each database target ignores the other connection.
+The test runners build their own ZIP, so you can run them directly.
+
+```bash
+export LOGGER_CONNECT=/@logger_test
+make test
+```
+
 ## One empty schema
 
 Use a dedicated disposable schema with quota and the current installer
@@ -612,11 +636,11 @@ attached to the draft. Keep the matching checksum file next to the ZIP.
 
 ## Shell contracts
 
-```bash
-(for test in tests/*-contract-test.sh; do bash "$test" || { echo "FAILED: $test"; exit 1; }; done)
-```
+Run `make test-contracts` to execute every `tests/*-contract-test.sh` script
+and stop on the first failure. To run one check directly, use
+`bash tests/schema-runner-contract-test.sh`, for example.
 
-GitHub Actions runs these same checks on Ubuntu without database credentials.
+GitHub Actions runs `make test-contracts` on Ubuntu without database credentials.
 A simulated SQL client exercises CLI routing and packaging, including the
 offline documentation checks. Run the Oracle suites above for SQL behavior.
 
