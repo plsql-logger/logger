@@ -33,6 +33,26 @@ as
   -- determines the filter, not the boolean stored at that key.
   -- Indexed by number. Changing NLS_SORT breaks an array indexed by strings.
   type tab_scope_filter is table of logger_logs.scope%type not null index by pls_integer;
+  -- log-to-aa extension
+  type log_rec is record(
+    id                logger_logs.id%type
+  , logger_level      logger_logs.logger_level%type
+  , text              varchar2(32767) default null -- Not using type since want to be able to pass in 32767 characters
+  , time_stamp        logger_logs.time_stamp%type default systimestamp
+  , scope             logger_logs.scope%type default null
+  , module            logger_logs.module%type default null
+  , action            logger_logs.action%type default null
+  , user_name         logger_logs.user_name%type default null
+  , client_identifier logger_logs.client_identifier%type default null
+  , call_stack        logger_logs.call_stack%type default null
+  , unit_name         logger_logs.unit_name%type default null
+  , line_no           logger_logs.line_no%type default null
+  , scn               logger_logs.scn%type default null
+  , extra             logger_logs.extra%type default null
+  , sid               logger_logs.sid%type default null
+  , client_info       logger_logs.client_info%type default null
+  );
+  type log_aat is table of log_rec index by pls_integer;
 
   -- VARIABLES
   g_scope_deny tab_scope_filter;
@@ -41,6 +61,8 @@ as
   g_timers tab_timer;
   g_timer_index tab_timer_index;
   g_excluded_items sys.odcivarchar2list := sys.odcivarchar2list();
+  -- log-to-aa extension
+  g_internal_log log_aat;
 
   -- Row passed to the error plugin after a successful insert.
   g_plug_logger_log_error rec_logger_log;
@@ -62,6 +84,11 @@ as
   gc_timestamp_tz_format constant varchar2(255) := gc_timestamp_format || ' TZR';
   gc_unit_name_max_bytes constant pls_integer := 255;
 
+  -- log-to-aa extension
+  gc_default_logger_aa_size constant number := 100; -- PBA 20200316
+  gc_default_logger_aa_prefix constant varchar2(100) := ''; -- PBA 20200316
+  gc_default_logger_aa_suffix constant varchar2(100) := ''; -- PBA 20200316
+
   -- Preference names
   gc_pref_level constant logger_prefs.pref_name%type := 'LEVEL';
   gc_pref_include_call_stack constant logger_prefs.pref_name%type := 'INCLUDE_CALL_STACK';
@@ -80,6 +107,10 @@ as
   gc_pref_purge_after_days_time  constant logger_prefs.pref_name%type := 'PURGE_AFTER_DAYS_TIMING';
   gc_pref_purge_after_days_sys   constant logger_prefs.pref_name%type := 'PURGE_AFTER_DAYS_SYS_CONTEXT';
   gc_pref_purge_after_days_apex  constant logger_prefs.pref_name%type := 'PURGE_AFTER_DAYS_APEX';
+  -- log-to-aa extension
+  gc_pref_logger_aa_size constant logger_prefs.pref_name%type := 'LOGGER_AA_SIZE'; -- PBA 20200316
+  gc_pref_logger_aa_prefix constant logger_prefs.pref_name%type := 'LOGGER_AA_PREFIX'; -- PBA 20200316
+  gc_pref_logger_aa_suffix constant logger_prefs.pref_name%type := 'LOGGER_AA_SUFFIX'; -- PBA 20200316
 
   -- *** PRIVATE ***
 
@@ -626,6 +657,314 @@ as
       return substrb(l_result, 1, 4000);
     $end
   end format_current_call_stack;
+
+  -- log-to-aa extension
+  /**
+   *
+   *
+   * Notes:
+   *  - Private
+   *
+   * @author Patrick Barel
+   * @created 20200316
+   * @return The number of messages to save in the Associative Array
+   */
+  function get_logger_aa_size
+    return number
+    $if $$rac_lt_11_2 $then
+      $if not dbms_db_version.ver_le_10_2 $then
+        result_cache relies_on (logger_prefs)
+      $end
+    $end
+  is
+    l_size number;
+
+    $if $$logger_debug $then
+      l_scope varchar2(30) := 'get_logger_aa_size';
+    $end
+
+  begin
+    $if $$no_op $then
+      return gc_default_aa_size;
+    $else
+      $if $$logger_debug $then
+        dbms_output.put_line(l_scope || ': selecting logger AA Size');
+      $end
+
+      l_size := nvl(logger.get_pref(p_pref_name => logger.gc_pref_logger_aa_size
+      ,p_pref_type => logger.g_pref_type_logger_aa),gc_default_logger_aa_size);
+
+      return l_size;
+    $end
+  end get_logger_aa_size;
+
+
+  /**
+   *
+   *
+   * Notes:
+   *  - Private
+   *
+   * @author Patrick Barel
+   * @created 20200316
+   * @return The suffix which get added to the scope column
+   */
+  function get_logger_aa_prefix
+    return varchar2
+    $if $$rac_lt_11_2 $then
+      $if not dbms_db_version.ver_le_10_2 $then
+        result_cache relies_on (logger_prefs)
+      $end
+    $end
+  is
+    l_prefix varchar2(100);
+
+    $if $$logger_debug $then
+      l_scope varchar2(30) := 'get_logger_aa_prefix';
+    $end
+
+  begin
+    $if $$no_op $then
+      return gc_default_aa_prefix;
+    $else
+      $if $$logger_debug $then
+        dbms_output.put_line(l_scope || ': selecting logger AA Prefix');
+      $end
+
+      l_prefix := nvl(logger.get_pref(p_pref_name => logger.gc_pref_logger_aa_prefix
+      ,p_pref_type => logger.g_pref_type_logger_aa),gc_default_logger_aa_prefix);
+
+      return l_prefix;
+    $end
+  end get_logger_aa_prefix;
+
+
+  /**
+   *
+   *
+   * Notes:
+   *  - Private
+   *
+   * @author Patrick Barel
+   * @created 20200316
+   * @return The suffix which get added to the scope column
+   */
+  function get_logger_aa_suffix
+    return varchar2
+    $if $$rac_lt_11_2 $then
+      $if not dbms_db_version.ver_le_10_2 $then
+        result_cache relies_on (logger_prefs)
+      $end
+    $end
+  is
+    l_suffix varchar2(100);
+
+    $if $$logger_debug $then
+      l_scope varchar2(30) := 'get_logger_aa_suffix';
+    $end
+
+  begin
+    $if $$no_op $then
+      return gc_default_aa_suffix;
+    $else
+      $if $$logger_debug $then
+        dbms_output.put_line(l_scope || ': selecting logger AA Suffix');
+      $end
+
+      l_suffix := nvl(logger.get_pref(p_pref_name => logger.gc_pref_logger_aa_suffix
+      ,p_pref_type => logger.g_pref_type_logger_aa),gc_default_logger_aa_suffix);
+
+      return l_suffix;
+    $end
+  end get_logger_aa_suffix;
+
+  /**
+   * Procedure to dump the info of the AA into the table
+   *
+   *
+   * @author Patrick Barel
+   * @created 2020-03-15
+   *
+   */
+  procedure aa_dump_log is
+    pragma autonomous_transaction;
+  begin
+    $if $$no_op $then
+      null;
+    $else
+      -- PBA 20220125 Only do this when there is something to process
+      if g_internal_log.count > 0 then
+        -- PBA 20200316 update the scope with the prefix and the suffix
+        for indx in g_internal_log.first .. g_internal_log.last loop
+          g_internal_log(indx).scope := trim(both ' ' from get_logger_aa_prefix || g_internal_log(indx).scope || get_logger_aa_suffix);
+        end loop;
+        --
+        forall indx in g_internal_log.first .. g_internal_log.last
+        insert into logger_logs(
+          id, logger_level, text,
+          time_stamp, scope, module,
+          action,
+          user_name,
+          client_identifier,
+          call_stack, unit_name, line_no ,
+          scn,
+          extra,
+          sid,
+          client_info
+          )
+         values(
+           logger_logs_seq.nextval, g_internal_log(indx).logger_level, g_internal_log(indx).text,
+           g_internal_log(indx).time_stamp, lower(g_internal_log(indx).scope), sys_context('userenv','module'),
+           sys_context('userenv','action'),
+           nvl($if $$apex $then apex_application.g_user $else user $end,user),
+           sys_context('userenv','client_identifier'),
+           g_internal_log(indx).call_stack, upper(g_internal_log(indx).unit_name), g_internal_log(indx).line_no,
+           null,
+           g_internal_log(indx).extra,
+           to_number(sys_context('userenv','sid')),
+           sys_context('userenv','client_info')
+           );
+          -- as soon as everything got dumped, clean out the AA
+          g_internal_log.delete;
+        end if;
+    $end -- $$NO_OP
+
+    commit;
+  end aa_dump_log;
+  /**
+   * Procedure that will store log data into the AA. It will also check that there will not be more than
+   * the designated number of items.
+   *
+   *
+   * @author Patrick Barel
+   * @created 2020-03-15
+   * @param p_unit_name
+   * @param p_scope
+   * @param p_log_level
+   * @param p_extra
+   * @param p_text
+   * @param p_callstack
+   * @param p_line_no
+   *
+   */
+  procedure aa_add_log(p_unit_name    in logger_logs.unit_name%type default null
+                      ,p_scope        in logger_logs.scope%type default null
+                      ,p_logger_level in logger_logs.logger_level%type
+                      ,p_extra        in logger_logs.extra%type default null
+                      ,p_text         in varchar2 default null -- Not using type since want to be able to pass in 32767 characters
+                      ,p_call_stack   in logger_logs.call_stack%type default null
+                      ,p_line_no      in logger_logs.line_no%type default null) is
+    l_text varchar2(32767) := p_text;
+    l_extra logger_logs.extra%type := p_extra;
+    l_tmp_clob clob;
+  begin
+      $if $$large_text_column $then -- Only check for moving to Clob if small text column
+        -- Don't do anything since column supports large text
+      $else
+        if lengthb(l_text) > 4000 then -- #109 Using lengthb for multibyte characters
+          if l_extra is null then
+            l_extra := l_text;
+          else
+            -- Using temp clob for performance purposes: http://www.talkapex.com/2009/06/how-to-quickly-append-varchar2-to-clob.html
+            l_tmp_clob := gc_line_feed || gc_line_feed || '*** Content moved from TEXT column ***' || gc_line_feed;
+            l_extra := l_extra || l_tmp_clob;
+            l_tmp_clob := l_text;
+            l_extra := l_extra || l_tmp_clob;
+          end if; -- l_extra is not null
+
+          l_text := 'Text moved to EXTRA column';
+        end if; -- length(l_text)
+      $end
+
+    -- add a record to the AA
+    g_internal_log(nvl(g_internal_log.last,0) + 1).unit_name := p_unit_name;
+    g_internal_log(g_internal_log.last).scope         := p_scope;
+    g_internal_log(g_internal_log.last).logger_level  := p_logger_level;
+    g_internal_log(g_internal_log.last).extra         := l_extra;
+    g_internal_log(g_internal_log.last).text          := l_text;
+    g_internal_log(g_internal_log.last).call_stack    := p_call_stack;
+    g_internal_log(g_internal_log.last).line_no       := p_line_no;
+    g_internal_log(g_internal_log.last).time_stamp    := systimestamp;
+    -- check if we have more than the AA size records
+    if g_internal_log.count > get_logger_aa_size then
+      -- then delete the first one
+      g_internal_log.delete(g_internal_log.first);
+    end if;
+  end aa_add_log;
+--
+  /**
+   * Main procedure that will store log data into an AA, for later use
+   *
+   *
+   * @author Patrick Barel
+   * @created 20200315
+   * @param p_text
+   * @param p_log_level
+   * @param p_scope
+   * @param p_extra
+   * @param p_include_callstack
+   * @param p_params
+   *
+   */
+  procedure aa_log(
+    p_text in varchar2,
+    p_log_level in number,
+    p_scope in varchar2,
+    p_extra in clob default null,
+    p_include_callstack in boolean default false,
+    p_params in tab_param default logger.gc_empty_tab_param)
+  is
+    l_proc_name varchar2(100);
+    l_lineno varchar2(100);
+    l_text varchar2(32767);
+    l_callstack varchar2(3000);
+    l_extra logger_logs.extra%type;
+    l_depth_from_bottom pls_integer;
+  begin
+    $if $$no_op $then
+      null;
+    $else
+      l_text := p_text;
+
+      -- -- Generate callstack text
+      -- if p_callstack is not null and logger.include_call_stack then
+      --   logger.get_debug_info(
+      --     p_callstack => p_callstack,
+      --     o_unit => l_proc_name,
+      --     o_lineno => l_lineno);
+
+      --   l_callstack  := regexp_replace(p_callstack,'^.*$','',1,4,'m');
+      --   l_callstack  := regexp_replace(l_callstack,'^.*$','',1,1,'m');
+      --   l_callstack  := ltrim(replace(l_callstack,chr(10)||chr(10),chr(10)),chr(10));
+
+      -- end if;
+
+      if logger.include_call_stack then
+        l_depth_from_bottom := find_first_external_depth_from_bottom;
+        logger.get_debug_info(
+          o_unit => l_proc_name,
+          o_lineno => l_lineno,
+          p_depth_from_bottom => l_depth_from_bottom);
+        l_proc_name := normalize_unit_name(upper(l_proc_name));
+
+        if p_include_callstack then
+          l_callstack := format_current_call_stack(p_depth_from_bottom => l_depth_from_bottom);
+        end if;
+      end if;
+
+      l_extra := set_extra_with_params(p_extra => p_extra, p_params => p_params);
+
+      -- save all the info into the AA
+      aa_add_log(
+        p_unit_name => upper(l_proc_name) ,
+        p_scope => p_scope ,
+        p_logger_level => p_log_level,
+        p_extra => l_extra,
+        p_text => l_text,
+        p_call_stack  => l_callstack,
+        p_line_no => l_lineno);
+    $end
+  end aa_log;
 
   function last_log_id return logger_logs.id%type is
   begin
@@ -1274,6 +1613,9 @@ as
             run_plugin(p_logger_log => g_plug_logger_log_error);
           end if; -- not in_plugin
         $end
+        -- log-to-aa extension
+        -- PBA 20200315: When we log an error, also dump the AA
+        aa_dump_log;
 
       end if; -- ok_to_log
     $end
@@ -1309,6 +1651,15 @@ as
           p_params => p_params,
           p_ref_id => p_ref_id);
       end if;
+      -- log-to-aa extension
+      -- PBA 20200315 Always log in the AA internally
+      aa_log(
+          p_text => p_text,
+          p_log_level => logger.g_debug,
+          p_scope => p_scope,
+          p_extra => p_extra,
+          p_include_callstack => true,
+          p_params => p_params);
     $end
   exception
     when others then
@@ -1336,6 +1687,16 @@ as
           p_include_callstack => true,
           p_params => p_params,
           p_ref_id => p_ref_id);
+      -- log-to-aa extension
+      else
+        -- PBA 20200315 If we don't log in the table, we always log in the AA internally
+        aa_log(
+            p_text => p_text,
+            p_log_level => logger.g_warning,
+            p_scope => p_scope,
+            p_extra => p_extra,
+            p_include_callstack => true,
+            p_params => p_params);
       end if;
     $end
   exception
@@ -1380,6 +1741,16 @@ as
           p_include_callstack => true,
           p_params => p_params,
           p_ref_id => p_ref_id);
+      -- log-to-aa extension
+      else
+        -- PBA 20200315 If we don't log in the table, we always log in the AA internally
+        aa_log(
+            p_text => p_text,
+            p_log_level => logger.g_information,
+            p_scope => p_scope,
+            p_extra => p_extra,
+            p_include_callstack => true,
+            p_params => p_params);
       end if;
     $end
   exception
@@ -1424,6 +1795,16 @@ as
           p_include_callstack => true,
           p_params => p_params,
           p_ref_id => p_ref_id);
+      -- log-to-aa extension
+      else
+        -- PBA 20200315 If we don't log in the table, we always log in the AA internally
+        aa_log(
+            p_text => p_text,
+            p_log_level => logger.g_debug,
+            p_scope => p_scope,
+            p_extra => p_extra,
+            p_include_callstack => true,
+            p_params => p_params);
       end if;
     $end
   exception
@@ -2718,6 +3099,26 @@ as
     return to_char(p_val, gc_timestamp_tz_format);
   end tochar;
 
+  function tochar(
+    p_val in interval year to month)
+    return varchar2
+  as
+  begin
+    return to_char(extract(year  FROM p_val), 'fm99999') || ' years ' ||
+           to_char(extract(month FROM p_val), 'fm99')    || ' months';
+  end tochar;
+
+  function tochar(
+    p_val in interval day to second)
+    return varchar2
+  as
+  begin
+    return to_char(extract(DAY    FROM p_val), 'fmS99999') || ' ' ||
+           to_char(extract(HOUR   FROM p_val), 'fm00')     || ':' ||
+           to_char(extract(MINUTE FROM p_val), 'fm00')     || ':' ||
+           to_char(extract(SECOND FROM p_val), 'fm00.000');
+  end tochar;
+
   -- Preserve NULL when converting a BOOLEAN.
   function tochar(
     p_val in boolean)
@@ -2806,6 +3207,34 @@ as
     p_params in out nocopy logger.tab_param,
     p_name in varchar2,
     p_val in timestamp with local time zone)
+  as
+    l_param logger.rec_param;
+  begin
+    $if $$no_op $then
+      null;
+    $else
+      logger.append_param(p_params => p_params, p_name => p_name, p_val => logger.tochar(p_val => p_val));
+    $end
+  end append_param;
+
+  procedure append_param(
+    p_params in out nocopy logger.tab_param,
+    p_name in varchar2,
+    p_val in interval year to month)
+  as
+    l_param logger.rec_param;
+  begin
+    $if $$no_op $then
+      null;
+    $else
+      logger.append_param(p_params => p_params, p_name => p_name, p_val => logger.tochar(p_val => p_val));
+    $end
+  end append_param;
+
+  procedure append_param(
+    p_params in out nocopy logger.tab_param,
+    p_name in varchar2,
+    p_val in interval day to second)
   as
     l_param logger.rec_param;
   begin
