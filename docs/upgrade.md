@@ -4,8 +4,8 @@
 
 [Supported paths](#supported-upgrade-paths) · [Steps](#upgrade-steps) · [Rollback](#return-to-311) · [UTC](#utc-timestamps-and-optional-conversion) · [DBA cleanup](#optional-dba-cleanup)
 
-This guide covers the upgrade from OraOpenSource Logger 3.1.1. See
-[why upgrade](why-upgrade.md) for the reasons and the compatibility overview.
+Use the regular installer for both a patch update and an upgrade from
+OraOpenSource Logger. For changes since 3.1.1, see [why upgrade](why-upgrade.md).
 
 Check the [database requirements](requirements.md#database-compatibility)
 and back up the installation before running any DDL. Read
@@ -13,16 +13,39 @@ and back up the installation before running any DDL. Read
 
 ## Supported upgrade paths
 
-For Logger 27.1.0, upgrade directly from OraOpenSource Logger 3.1.1.
-The local integration fixture covers that baseline. Earlier upstream
-versions and interim development builds are outside the supported upgrade
-path. No intermediate release is needed.
+| Installed version | Direct upgrade to 27.1.1 |
+| --- | --- |
+| PL/SQL Logger 27.1.0 | Follow the [patch instructions](#updating-from-2710). |
+| OraOpenSource Logger 3.1.1 | Follow all [upgrade steps](#upgrade-steps). You can skip 27.1.0. |
+
+Earlier upstream versions and interim development builds are outside the
+supported upgrade path.
 
 Run `@logger_install.sql` as the existing owner during downtime. You can
 rerun the installer after resolving an interrupted migration. Review
 [API compatibility](why-upgrade.md#upgrade-cost-and-compatibility) and
 [UTC timestamps and optional conversion](#utc-timestamps-and-optional-conversion)
 before migrating a schema with historical logs.
+
+### Updating from 27.1.0
+
+No application changes or log conversion are needed. Keep the existing schema.
+Do not uninstall Logger or rerun the UTC migration on rows already stored in UTC.
+
+1. Schedule downtime, back up the schema and record its settings and grants
+   as in steps 2–4 below. Commit or roll back pending configuration changes.
+2. Run `@logger_install.sql` from the unpacked **27.1.1** ZIP as the existing owner.
+   The installer preserves configured levels, retention, custom preferences
+   and the error plugin. Review direct grants first. The installer revokes
+   `UPDATE` on `LOGGER_PREFS` but retains an explicit `DELETE` on `LOGGER_LOGS`
+   for installations already on 27.1.0.
+3. In a new owner session, run `exec validate_logger` and `exec logger.status`.
+   Confirm version 27.1.1 and the intended administrative protection.
+   Check the error plugin and application access, then resume jobs and traffic
+   as in steps 7–8. See [preference visibility](operations.md#preference-visibility).
+4. If you need to go back, restore the 27.1.0 backup during downtime.
+   Preserve any new logs separately first. The 3.1.1 context and timestamp
+   instructions do not apply to a patch rollback.
 
 ## Plan an application maintenance window
 
@@ -47,7 +70,7 @@ timestamps cannot correct durations already recorded by earlier versions.
 
 ## Upgrade steps
 
-Try the upgrade on a copy of the schema first. Replace `LOGGER_USER`, `APP`
+These steps cover 3.1.1. Try the upgrade on a copy of the schema first. Replace `LOGGER_USER`, `APP`
 and the example values with your own.
 
 1. **Adjust your own code** that reads or changes Logger tables. Alerts and reports

@@ -497,6 +497,10 @@ export UPGRADE_CONNECT=/@upgrade GUARD_CONNECT=/@guards
 export MIN_CONNECT=/@restricted JOB_CONNECT=/@scheduled
 tests/run-release-tests.sh --release-zip "$RELEASE_ZIP" --compat
 
+export PATCH_CONNECT=/@patch_owner PATCH_CONSUMER_CONNECT=/@patch_app
+tests/run-release-tests.sh --release-zip "$RELEASE_ZIP" \
+  --upgrade-from /path/to/logger_27.1.0.zip
+
 export LOCK_OWNER_CONNECT=/@lock_test LOCK_ADMIN_CONNECT=/@test_admin
 tests/run-release-tests.sh --release-zip "$RELEASE_ZIP" --locked-job
 
@@ -510,7 +514,17 @@ A failed prerequisite stops setup. Once testing starts, an independent
 group still runs after an earlier failure. Discard the test schemas after
 the run, including failed or interrupted runs.
 
-- **Compatibility.** Runs the five upgrade variants sequentially in one
+- **Published releases.** Give the patch owner the regular installation
+  privileges and the disposable consumer CREATE SESSION only. Both must be
+  empty in the same PDB. Supply a trusted `logger_YY.N.patch.zip` and its
+  adjacent `.sha256` for each older release. The runner also checks 27.1.0
+  against its published digest. Repeat `--upgrade-from` for each distinct
+  source. Every row starts with a fresh installation and upgrades directly
+  to the same target ZIP. The test verifies versions, preferences, a log row,
+  plugin execution, grants and actual consumer access. A successful row
+  uninstalls before the next row. A failed row stops reuse of those schemas.
+  Use `--compat` separately or in the same run for the local 3.1.1 fixture.
+- **Compatibility.** Runs the applicable upgrade variants sequentially in one
   owner, the installation guards in another, then the optional jobs checks
   in two more. Follow the privilege requirements above and under
   [installation guards](#focused-installation-guards). Test minimal build

@@ -161,6 +161,8 @@ Global preferences are stored in `LOGGER_PREFS`. An unexpired
 client identifier. Check the cached expiry on each access. Sessions without
 a client identifier read the cached numeric level directly. Call-stack
 and plugin selection use the same transaction visibility as `get_pref`.
+Administrative checks and the protection line in `status` read the committed
+value in an autonomous transaction. See [preference visibility](operations.md#preference-visibility).
 See [ADR-PLSQL-LOGGER-0008](adr/ADR-PLSQL-LOGGER-0008-cache-preferences-with-graceful-fallback.md).
 
 Use the package API for preference changes. During regular operation the

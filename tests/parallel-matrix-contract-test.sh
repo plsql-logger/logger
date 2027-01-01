@@ -138,7 +138,7 @@ if grep -qx artifact "$MATRIX_TRACE"; then exit 1; fi
 grep -Fq "$(sha256sum <"$archive" | cut -d' ' -f1)" valid.log
 # The release checks use the same ZIP, even if a sibling suite fails.
 (
-  mkdir -p release/tests/lib
+  mkdir -p release/tests/lib release/tests/sql/logger
   cp "$REPO_ROOT/tests/run-release-tests.sh" release/tests/
   cp "$REPO_ROOT/tests/lib/"*.sh release/tests/lib/
   cp VERSION release/
@@ -146,7 +146,13 @@ grep -Fq "$(sha256sum <"$archive" | cut -d' ' -f1)" valid.log
 #!/usr/bin/env bash
 if [[ $1 == -v ]]; then echo 'SQL*Plus: mock'; exit; fi
 input=$(cat)
-if [[ $input == *'regexp_like(user,'* ]]; then
+if [[ $input == *'/logger_install.sql"'* ]]; then
+  installer=$(sed -n 's/^@"\(.*\)"/\1/p' <<<"$input")
+  cat "${installer%/*}/VERSION" >>"$TRACE"
+elif [[ $input == *'release probe'* ]]; then
+  echo probe >>"$TRACE"
+  echo "${PROBE_COUNT:-1}"
+elif [[ $input == *'regexp_like(user,'* ]]; then
   sed -n 's|^connect /@||p' <<<"$input"
 fi
 MOCK
@@ -175,6 +181,32 @@ MOCK
   [[ $(wc -l <"$TRACE") == 3 ]]
   grep -q 'upgrade exit=1' release.log
   grep -q 'optional_jobs exit=0' release.log
+
+  # Each source upgrades directly to one target, even with spaces in ZIP paths.
+  export PATCH_CONNECT=/@PATCH PATCH_CONSUMER_CONNECT=/@READER
+  cd 'zip inputs'
+  for v in 27.1.0 27.1.1 27.1.2 27.1.3; do
+    echo "$v" >VERSION
+    zip -q "logger_$v.zip" VERSION
+    (cd ..; zip -q "zip inputs/logger_$v.zip" ./*.sql scripts/*.sql)
+    sha256sum "logger_$v.zip" >"logger_$v.zip.sha256"
+  done
+  cp VERSION ../release/
+  cd ..
+  rows=(release/tests/run-release-tests.sh --release-zip 'zip inputs/logger_27.1.3.zip'
+        --upgrade-from 'zip inputs/logger_27.1.1.zip' --upgrade-from 'zip inputs/logger_27.1.2.zip')
+  : >"$TRACE"
+  "${rows[@]}" >rows.log
+  [[ $(cat "$TRACE") == $'27.1.1\n27.1.3\nprobe\n27.1.2\n27.1.3\nprobe' ]]
+  if PROBE_COUNT=0 "${rows[@]}" >rows.log 2>&1; then false; fi
+  : >"$TRACE"
+  if "${rows[@]}" --upgrade-from 'zip inputs/logger_27.1.3.zip' >rows.log 2>&1; then false; fi
+  # A locally built 27.1.0 with a matching sidecar is not the published archive.
+  if "${rows[@]}" --upgrade-from 'zip inputs/logger_27.1.0.zip' >rows.log 2>&1; then false; fi
+  echo damaged >>'zip inputs/logger_27.1.2.zip'
+  if "${rows[@]}" >rows.log 2>&1; then false; fi
+  [[ ! -s $TRACE ]]
+
 )
 
 # A provider can fail cleanup even when both lanes returned green counts.

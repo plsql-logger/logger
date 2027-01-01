@@ -631,8 +631,10 @@ exec dbms_output.put_line('Logger level = ' || logger.get_pref('LEVEL'))
 ### SET_PREF
 Use `set_pref` to create or update a preference. In the regular package,
 the change belongs to the **caller's transaction**. The caller sees its
-pending change through `get_pref`. Other transactions see the committed
-value until COMMIT. ROLLBACK discards pending changes.
+pending change through `get_pref`. ROLLBACK discards pending changes.
+Administrative checks and the protection setting displayed by `status` use
+the committed value even for the writer. See [preference visibility](operations.md#preference-visibility)
+for the effect of SERIALIZABLE transactions on cached reads across sessions.
 
 **Exception** — `set_pref('LOGGER', 'LEVEL', ...)` delegates to the autonomous
 `set_level`. A successful level change survives caller rollback and leaves
@@ -868,8 +870,8 @@ from the extracted release directory. It changes only the client session.
 
 ### NULL_GLOBAL_CONTEXTS
 **Deprecated.** This procedure has no effect. Existing callers can remove
-it. Logger reads preferences through the PL/SQL function result cache and
-requires no manual refresh. The debug-only `save_global_context` procedure
+it. This call cannot invalidate the shared PL/SQL function result cache.
+See [preference visibility](operations.md#preference-visibility). The debug-only `save_global_context` procedure
 also remains callable as a deprecated no-op. With PL/SQL warnings enabled,
 references to these procedures or `g_context_name` can produce PLW-06020.
 

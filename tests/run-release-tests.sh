@@ -8,12 +8,18 @@ dir=$(cd "$(dirname "$0")" && pwd)
 . "$dir/lib/artifact.sh"
 VERSION=$(<"$dir/../VERSION")
 RELEASE_ZIP='' PREPARED='' SNAPSHOT=''
-locked='' src='' dst=''
+locked='' src='' dst='' patch_owner='' patch_consumer=''
 stages=()
+sources=()
+versions=()
+previous=''
 while (( $# )); do
   case $1 in
     --release-zip) RELEASE_ZIP=${2:?Missing ZIP}; shift ;;
     --prepared-artifact) PREPARED=${2:?Missing snapshot}; shift ;;
+    --upgrade-from)
+      if (( ! ${#sources[@]} )); then stages+=(release_upgrades); fi
+      sources+=("${2:?Missing previous release ZIP}"); shift ;;
     --compat) stages+=(upgrade guards optional_jobs) ;;
     --locked-job) stages+=(locked_job) ;;
     --datapump) stages+=(datapump) ;;
@@ -22,8 +28,12 @@ while (( $# )); do
   shift
 done
 [[ -n $RELEASE_ZIP$PREPARED && ${#stages[@]} -gt 0 ]] ||
-  die 'Supply --release-zip FILE and select --compat, --locked-job or --datapump'
-trap 'if [[ -n $SNAPSHOT ]]; then rm -rf -- "$SNAPSHOT"; fi' EXIT
+  die 'Supply --release-zip FILE and select --upgrade-from, --compat, --locked-job or --datapump'
+cleanup() {
+  if [[ -n $SNAPSHOT ]]; then rm -rf -- "$SNAPSHOT"; fi
+  if [[ -n $previous ]]; then rm -rf -- "$previous"; fi
+}
+trap cleanup EXIT
 select_release
 product="$PREPARED/extracted"
 SQL_CLI=$(oracle_sql_cmd)
@@ -44,6 +54,23 @@ empty_owner() {
 }
 for stage in "${stages[@]}"; do
   case $stage in
+    release_upgrades)
+      previous=$(mktemp -d)
+      for archive in "${sources[@]}"; do
+        [[ ${archive##*/} =~ ^logger_([0-9]{2}\.[0-9]+\.[0-9]+)\.zip$ ]] ||
+          die 'Expected logger_YY.N.patch.zip as the upgrade source'
+        version=${BASH_REMATCH[1]}
+        printf '%s\n' "$version" "$VERSION" | sort -V -cu ||
+          die "Upgrade source must precede $VERSION"
+        versions+=("$version")
+        prepare_release "$archive" "$version" "$previous/$version"
+        if [[ $version == 27.1.0 ]]; then
+          # Local builds of 27.1.0 also exist. Test the published bytes.
+          echo "cacf0f7cd7e1a9087dbcdf25e98316723e06ea799a394bbd95080cb6d4d99e5e  $previous/$version/archive.zip" | sha256sum -c -
+        fi
+      done
+      empty_owner PATCH_CONNECT patch_owner
+      empty_owner PATCH_CONSUMER_CONNECT patch_consumer ;;
     upgrade) empty_owner UPGRADE_CONNECT unused ;;
     guards) empty_owner GUARD_CONNECT unused ;;
     optional_jobs) empty_owner MIN_CONNECT unused; empty_owner JOB_CONNECT unused ;;
@@ -57,6 +84,30 @@ for stage in "${stages[@]}"; do
       empty_owner DP_TARGET_CONNECT dst ;;
   esac
 done
+
+# Reuse the two disposable accounts only after a successful uninstall.
+release_upgrades() {
+  local version count
+  log_test_versions "$PATCH_CONNECT"
+  for version in "${versions[@]}"; do
+    log "Direct upgrade $version -> $VERSION"
+    check_prepared_release "$previous/$version" "$version"
+    check_prepared_release "$PREPARED" "$VERSION"
+    require_empty_schema "$PATCH_CONNECT"
+    sql_exec "$PATCH_CONNECT" "$previous/$version/extracted/logger_install.sql"
+    sql_exec "$PATCH_CONNECT" "$dir/sql/logger/seed_release.sql" "$version" "$patch_consumer"
+    sql_exec "$PATCH_CONNECT" "$product/logger_install.sql"
+    sql_exec "$PATCH_CONNECT" "$dir/sql/logger/check_release_upgrade.sql" "$VERSION" "$patch_consumer"
+    count=$(run_scalar_query "$PATCH_CONSUMER_CONNECT" "
+      exec $patch_owner.logger.log_error('release probe','patch.consumer')
+      select count(*) from $patch_owner.logger_logs
+       where scope='patch.consumer' and text='release probe';")
+    [[ $count == 1 ]] || die 'Upgraded consumer could not write and read its log'
+    sql_exec "$PATCH_CONNECT" "$product/uninstall_logger.sql"
+    require_empty_schema "$PATCH_CONNECT"
+    log "Direct upgrade $version -> $VERSION passed"
+  done
+}
 
 upgrade() { "$dir/test-upgrade-compat.sh" "$product"; }
 guards() { "$dir/test-install-guards.sh" "$product"; }

@@ -82,6 +82,29 @@ and restrict table privileges accordingly.
 | `PURGE_AFTER_DAYS_<LEVEL>` | Optional retention for a single level, for example `PURGE_AFTER_DAYS_ERROR`. Takes precedence over `PURGE_AFTER_DAYS`. See [level-specific preferences](logger-api.md#level-specific-preferences). |
 | `PURGE_MIN_LEVEL` | Minimum level eligible for automatic purging. Default: `DEBUG`. |
 
+### Preference visibility
+
+Commit changes made with `set_pref` before relying on them. Level changes
+through `set_level` commit independently. From 27.1.1, administrative checks
+and the **Protect Admin Procedures** line in `logger.status` read the committed
+setting independently of the caller's transaction. A pending change visible
+to the writer through `get_pref` takes effect for administration only at commit.
+
+**If any application sharing this installation uses SERIALIZABLE**, a cached
+level or preference can remain stale after a concurrent change, even for
+other sessions using READ COMMITTED. We observed this with the PL/SQL function
+result cache on Enterprise Edition 19.33 and 23.26.4 and Free 23.26.3.
+The committed table value was correct. This affects cached reads, including
+custom preferences. The administrative checks above bypass this cache.
+
+If a change appears ineffective, compare the affected session's client ID
+and effective level with the committed rows in `LOGGER_PREFS` and
+`LOGGER_PREFS_BY_CLIENT_ID` in a fresh owner session. Let older transactions
+finish before reapplying the intended setting through the API. Commit ordinary
+preference changes and verify the outcome from another session. For a timed
+client override, account for the remaining lifetime before setting it again.
+Reconnecting a single client does not clear a shared cache entry.
+
 ### Oracle APEX
 
 When Logger detects APEX, [`log_apex_items`](logger-api.md#log_apex_items)
@@ -223,6 +246,9 @@ Recompiling Logger can discard state in sessions that already used it
 `exec validate_logger` checks schema and index compatibility, runs
 `logger_configure` to derive compile flags for the current database,
 recompiles dependent objects and reports invalid Logger objects.
+From 27.1.1, objects that remain invalid after recompilation cause an error
+that names them. Use `whenever sqlerror exit failure` in SQL*Plus deployment
+scripts so the process reports failure to automation.
 
 Before recompiling, validation reports missing regular installation
 preferences by name (ORA-20041). The required LOGGER rows are

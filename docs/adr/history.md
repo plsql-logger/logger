@@ -2,9 +2,8 @@
 
 # Decision history since OraOpenSource Logger 3.1.1
 
-Logger 27.1.0 builds on OraOpenSource Logger 3.1.1. The chapters follow
-the decisions behind the direct upgrade to 27.1.0, from the first changes
-to the evidence that confirmed or overturned them. For a deployment, start with the
+The chapters trace the decisions behind PL/SQL Logger since OraOpenSource
+Logger 3.1.1, including changes after the first fork release. For a deployment, start with the
 [upgrade guide](../upgrade.md). For the design in force today, see the
 [decision records](README.md).
 
@@ -475,6 +474,24 @@ policy have different consequences.
   expiry at or after creation (ORA-02290). Capture one timestamp for both
   columns on insert and update. Check that zero expires at creation.
 
+### Checking committed administrative settings
+
+- **Reason for the change.** OraOpenSource Logger 3.1.1 and PL/SQL Logger
+  27.1.0 both used a cached preference to decide whether administration
+  was delegated. After the owner restored protection, an old value could
+  keep the earlier delegation in effect. Installations that always kept
+  protection enabled did not have this exposure.
+- **Decision for 27.1.1.** Read the committed setting in an autonomous
+  transaction for administrative checks and for the corresponding line
+  in `status`. An uncached query alone still sees the caller's snapshot.
+  Missing settings continue to restrict administration to the owner.
+  Keep `get_pref` transaction-aware so the writer can read pending changes.
+- **Cost and verification.** Isolated autonomous reads took about 12–13 µs
+  on 19.33 EE, 23.26.4 EE and 19.33 SE2. This query adds no work to normal
+  log calls. The delegated administration test checks an older transaction
+  and the following one. The status test changes the preference without
+  committing and checks that the display still reflects the committed value.
+
 ### Preference writes and transaction visibility
 
 - **One write path.** Route system settings through `set_pref` and check
@@ -727,6 +744,21 @@ observations set no timing thresholds and do not cover 19c, ADB or RAC.
 - **Standard Edition 2** has no PL/SQL function result cache. Name the cost of a
   suppressed call in the upgrade guide. A second cache for one edition was rejected.
 
+### Shared cache and transaction isolation
+
+- **Evidence.** A separate PL/SQL function reading one ordinary table
+  reproduced stale results after a concurrent commit. On Enterprise Edition
+  19.33 and 23.26.4 and Free 23.26.3, a SERIALIZABLE reader could affect
+  later READ COMMITTED sessions. Direct table reads after the transaction
+  and uncached controls returned the current value. The stale result did
+  not recur with session bypass or on SE2 19.33 without a result cache.
+- **Trade-off.** Keep cached level checks and ordinary preference reads.
+  Removing the cache would charge every instrumented call for a condition
+  seen under particular transaction timings. Document the
+  [operational limit](../operations.md#preference-visibility) and separate
+  [administrative decisions](#checking-committed-administrative-settings)
+  from those lookups. Logger does not change session-wide cache settings.
+
 ## Installation and recovery
 
 An upgrade starts with existing data, jobs, grants and application code.
@@ -889,6 +921,12 @@ interruption without treating an unrelated object as Logger's own.
 Two readers without project knowledge followed the installation and upgrade
 guides from the release ZIP.
 
+- **Reliable deployment failures.** In 27.1.0 SQL*Plus could treat
+  ORA-24344 from recompilation as a warning and exit successfully despite
+  an invalid trigger. In 27.1.1 `validate_logger` catches only that diagnostic,
+  checks the final object states and raises an application error naming
+  objects that remain invalid. Other errors still propagate. The installer
+  guard test verifies the message and a failing process exit.
 - **Upgrade guide.** Add numbered steps and the way back to 3.1.1 with Data Pump.
   The return was tested on 19.33 and 23.26.4 with a plugin and an application schema.
 
@@ -1333,6 +1371,11 @@ actually ran and preserve the first failure.
   Give performance users a separate namespace and restrict cleanup to
   provisioned accounts. Measure current workload timings and expected row
   counts. Run-to-run variance made release rankings unreliable. See [ADR-0011](ADR-PLSQL-LOGGER-0011-keep-build-and-test-cores-provider-independent.md).
+- **Patch upgrades.** Keep the local 3.1.1 fixture for upstream compatibility.
+  For published fork versions, test each selected release ZIP directly
+  against the same target. A successful intermediate upgrade could otherwise
+  hide a missing migration. Check settings, an original log row, an active
+  plugin and consumer grants before uninstalling each test installation.
 - **Build schema independence.** Comparing two Oracle builds revealed that
   DBMS_PREPROCESSOR expanded `$$plsql_unit_owner` to the build account in
   the no-op body. Omit the two unused private stack helpers from this

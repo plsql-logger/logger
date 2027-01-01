@@ -27,21 +27,26 @@ returns the existing invalid-level sentinel. Client identity, scope filters
 and expiry comparisons stay outside this function. Client expiry is described in
 [ADR-0021](ADR-PLSQL-LOGGER-0021-bound-client-overrides.md). Read stack and plugin
 preferences through the normal preference API. The `PROTECT_ADMIN_PROCS` check
-bypasses the cache and reads the committed row in an autonomous transaction.
+and its display in `status` bypass the cache and read the committed row
+in an autonomous transaction.
 
 ## Rationale
 
 Caching the numeric threshold avoids repeated conversion on the global
 path. Oracle tracks changes to the underlying table. Keeping client identity
 and time outside the cached value lets the same lookup serve many sessions
-without extending an override past its deadline.
+without extending an override past its deadline. A direct query in the
+caller's transaction would still use its older snapshot. Administration
+is infrequent enough to pay for an independent read without adding a
+query to ordinary logging.
 
 ## Consequences
 
 - Pending preference writes can make reads slower. A disabled or bypassed
   result cache also increases lookup cost. Filtering still works.
-- No manual reset is necessary after a preference change. Session identity
-  and application diagnostics still use Oracle's USERENV namespace.
+- After a concurrent change, a SERIALIZABLE reader can leave a stale
+  result for other sessions. See [preference visibility](../operations.md#preference-visibility).
+  Session identity and application diagnostics still use Oracle's USERENV namespace.
 - Validate imported packages to derive target compilation flags.
 - Check both increases and decreases of the global threshold, including
   changes committed without the preference trigger.

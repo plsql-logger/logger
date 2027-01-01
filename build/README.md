@@ -116,8 +116,10 @@ to the absolute directory printed above. Run from the repository root.
 Stop on any error or difference. ZIP timestamps may change the archive
 digest while leaving all extracted files identical. Run upgrade compatibility
 and Data Pump on both Enterprise Edition versions with the downloaded
-draft ZIP. Compare the digest logged inside each runner with the draft
-checksum. If either asset changes, repeat verification. Review the results
+draft ZIP. Include both the 3.1.1 fixture and the selected published ZIPs
+in the [release checks](../tests/README.md#release-checks-on-an-existing-database)
+using `--compat` and one `--upgrade-from` per ZIP. Compare the digest logged
+inside each runner with the draft checksum. If either asset changes, repeat verification. Review the results
 and notes before publishing manually.
 
 ## Notes
