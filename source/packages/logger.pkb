@@ -34,7 +34,18 @@ as
   -- Indexed by number. Changing NLS_SORT breaks an array indexed by strings.
   type tab_scope_filter is table of logger_logs.scope%type not null index by pls_integer;
 
+  -- Scope rules, longest scope first. Each key ends with a point.
+  type rec_scope_rule is record(
+    scope_key varchar2(4000),
+    key_length pls_integer,
+    level_number number,
+    expires number);
+  type tab_scope_rule is table of rec_scope_rule index by pls_integer;
+
   -- VARIABLES
+  g_scope_rules tab_scope_rule;
+  -- Revision from which g_scope_rules was loaded.
+  g_scope_revision number;
   g_scope_deny tab_scope_filter;
   g_scope_allow tab_scope_filter;
   g_log_id logger_logs.id%type;
@@ -52,6 +63,24 @@ as
   g_failures number := 0;
   g_can_update_logger_prefs boolean := false;
 
+  -- NULL while no buffer is active. Kept here so that calls without a buffer
+  -- never touch LOGGER_BUFFER.
+  g_buffer_detail varchar2(6);
+  -- Set if LOGGER_BUFFER itself failed, for example after a recompilation.
+  g_buffer_error number;
+
+  -- Automatic history, set centrally with ERROR_HISTORY. GET_LEVEL_NUMBER
+  -- refreshes the first three values, so that other calls need no lookup.
+  -- The size is 0 under a client override.
+  g_history_size pls_integer := 0;
+  -- Effective level, or OFF if the history does not apply.
+  g_history_level number := 0;
+  g_client_id varchar2(64);
+  -- Size and client of the running history. NULL while none is running.
+  g_history_started pls_integer;
+  g_history_client varchar2(64);
+  g_writing_history boolean := false;
+
   -- Session default for calls that omit the correlation ID.
   g_ref_id varchar2(255);
 
@@ -61,11 +90,18 @@ as
   gc_timestamp_format constant varchar2(255) := gc_date_format || ':FF';
   gc_timestamp_tz_format constant varchar2(255) := gc_timestamp_format || ' TZR';
   gc_unit_name_max_bytes constant pls_integer := 255;
+  -- Each call with a scope searches all rules.
+  gc_max_scope_rules constant pls_integer := 32;
+  -- The cached global number holds level + 1000 * (history + 10000 * revision).
+  gc_level_unit constant pls_integer := 1000;
+  gc_history_unit constant pls_integer := 10000;
+  gc_max_history constant pls_integer := 1000;
 
   -- Preference names
   gc_pref_level constant logger_prefs.pref_name%type := 'LEVEL';
   gc_pref_include_call_stack constant logger_prefs.pref_name%type := 'INCLUDE_CALL_STACK';
   gc_pref_protect_admin_procs constant logger_prefs.pref_name%type := 'PROTECT_ADMIN_PROCS';
+  gc_pref_error_history constant logger_prefs.pref_name%type := 'ERROR_HISTORY';
   gc_pref_install_schema constant logger_prefs.pref_name%type := 'INSTALL_SCHEMA';
   gc_pref_purge_after_days constant logger_prefs.pref_name%type := 'PURGE_AFTER_DAYS';
   gc_pref_purge_min_level constant logger_prefs.pref_name%type := 'PURGE_MIN_LEVEL';
@@ -479,30 +515,223 @@ as
     null;
   end save_global_context;
 
+  function client_pref_cached(p_client_id in logger_prefs_by_client_id.client_id%type)
+    return logger_prefs_by_client_id%rowtype result_cache;
+
   -- Cache only the global number. A client override can expire without DML.
+  -- The number also carries the revision of the scope rules and the size of the
+  -- automatic history, so that calls need no second lookup. Without a LEVEL row
+  -- neither applies.
   function global_level_cached return number result_cache
   is
     l_name logger_prefs.pref_value%type;
+    l_revision logger_prefs.scope_revision%type;
+    l_history logger_prefs.history_size%type;
   begin
-    select pref_value into l_name from logger_prefs
+    select pref_value, scope_revision, history_size
+      into l_name, l_revision, l_history from logger_prefs
      where pref_type = g_pref_type_logger and pref_name = gc_pref_level
        -- NLS_COMP=LINGUISTIC could match a custom type. The first conditions use the index.
        and pref_type collate binary = g_pref_type_logger and pref_name collate binary = gc_pref_level;
-    return convert_level_char_to_num(l_name);
+    return convert_level_char_to_num(l_name) + gc_level_unit * (l_history + gc_history_unit * l_revision);
   exception when no_data_found then
     return -1;
   end global_level_cached;
 
-  function get_level_number return number
+  -- UTC as a number, because a formatted date would depend on the session.
+  function utc_seconds(p_utc in date default cast(sys_extract_utc(systimestamp) as date)) return number
   is
+  begin
+    return round((p_utc - date '2000-01-01') * 86400);
+  end utc_seconds;
+
+  -- Reads the rules and their revision in one statement. An older snapshot of
+  -- the caller or a concurrent change then only causes another reload.
+  procedure load_scope_rules
+  is
+    l_rules tab_scope_rule;
+    l_rule rec_scope_rule;
+    l_revision number;
+    l_now date := cast(sys_extract_utc(systimestamp) as date);
+  begin
+    for r in (
+      select p.scope_revision, s.scope, s.logger_level, s.expires_utc
+        from logger_prefs p left join (
+          -- Direct DML can exceed the limit.
+          select scope, logger_level, expires_utc from logger_scope_levels
+           where expires_utc is null or expires_utc > l_now
+           order by expires_utc desc nulls first, scope
+           fetch first gc_max_scope_rules rows only) s on 1 = 1
+       where p.pref_type = g_pref_type_logger and p.pref_name = gc_pref_level
+         and p.pref_type collate binary = g_pref_type_logger and p.pref_name collate binary = gc_pref_level
+       order by length(s.scope) desc
+    ) loop
+      l_revision := r.scope_revision;
+      if r.scope is not null then
+        l_rule.scope_key := r.scope || '.';
+        l_rule.key_length := length(l_rule.scope_key);
+        l_rule.level_number := convert_level_char_to_num(r.logger_level);
+        l_rule.expires := nvl(utc_seconds(r.expires_utc), 0);
+        l_rules(l_rules.count + 1) := l_rule;
+      end if;
+    end loop;
+    -- An aborted copy must not look current.
+    g_scope_revision := null;
+    g_scope_rules := l_rules;
+    g_scope_revision := l_revision;
+  end load_scope_rules;
+
+  -- Level of the longest active rule, or NULL.
+  function get_scope_level(p_scope in varchar2) return number
+  is
+    l_key varchar2(32767);
+  begin
+    l_key := substr(lower(p_scope), 1, 1001) || '.';
+    for i in 1 .. g_scope_rules.count loop
+      if substr(l_key, 1, g_scope_rules(i).key_length) = g_scope_rules(i).scope_key
+         -- NLS_COMP=LINGUISTIC could match a similar name. Confirm hits only.
+         and utl_raw.cast_to_raw(substr(l_key, 1, g_scope_rules(i).key_length)) =
+             utl_raw.cast_to_raw(g_scope_rules(i).scope_key) then
+        if g_scope_rules(i).expires = 0 or g_scope_rules(i).expires > utc_seconds then
+          return g_scope_rules(i).level_number;
+        end if;
+        -- Expiry leaves the revision unchanged. Reload once without this rule.
+        g_scope_revision := null;
+      end if;
+    end loop;
+    return null;
+  end get_scope_level;
+
+  function get_client_level(p_client_id in logger_prefs_by_client_id.client_id%type) return number
+  is
+    l_client logger_prefs_by_client_id%rowtype := client_pref_cached(p_client_id);
+  begin
+    if l_client.expiry_date > sysdate then
+      return convert_level_char_to_num(l_client.logger_level);
+    end if;
+    return null;
+  end get_client_level;
+
+  function on_call_stack(p_subprogram in varchar2) return boolean is
+  begin
+    for l_i in 1 .. utl_call_stack.dynamic_depth loop
+      if utl_call_stack.concatenate_subprogram(utl_call_stack.subprogram(l_i)) = p_subprogram then
+        return true;
+      end if;
+    end loop;
+    return false;
+  end on_call_stack;
+
+  -- A cancelled call skips every handler and leaves the flag set. Trust it only
+  -- while the plugin is really on the call stack.
+  function in_plugin return boolean is
+  begin
+    if g_in_plugin_error and not on_call_stack('LOGGER.RUN_PLUGIN') then
+      g_in_plugin_error := false;
+    end if;
+    return g_in_plugin_error;
+  end in_plugin;
+
+  $if $$no_op $then
+  $else
+  procedure stop_history is
+  begin
+    if g_history_started is not null then
+      g_history_started := null;
+      logger_buffer.stop_capture;
+    end if;
+  exception
+    when others then
+      -- A recompilation has already discarded the history.
+      null;
+  end stop_history;
+
+  -- A trigger on LOGGER_LOGS can log as well. Until the history is written, its
+  -- calls must not change it. A cancelled write leaves entries of an old error.
+  function writing_history return boolean is
+  begin
+    if g_writing_history and not on_call_stack('LOGGER.WRITE_HISTORY') then
+      g_writing_history := false;
+      stop_history;
+    end if;
+    return g_writing_history;
+  end writing_history;
+
+  -- Applies changed settings to a running history. Every call that reads the
+  -- level gets here, whether Logger stores it or not. Another client identifier
+  -- usually means another request of a pool.
+  procedure sync_history is
+  begin
+    if writing_history then
+      return;
+    end if;
+    if g_history_size = 0
+       or (g_history_client is null and g_client_id is not null)
+       or (g_history_client is not null and g_client_id is null)
+       or utl_raw.cast_to_raw(g_history_client) <> utl_raw.cast_to_raw(g_client_id) then
+      stop_history;
+    elsif g_history_started <> g_history_size then
+      logger_buffer.resize(g_history_size);
+      g_history_started := g_history_size;
+    end if;
+  exception
+    when others then
+      g_history_started := null;
+  end sync_history;
+  $end
+
+  -- Active client override, then the longest matching scope rule, then global.
+  -- OFF is a level like any other.
+  function get_level_number(p_scope in logger_logs.scope%type default null) return number
+  is
+    l_client_id logger_prefs_by_client_id.client_id%type;
+    l_level number;
+    l_settings number;
+    l_revision number;
   begin
     $if $$no_op $then
       return g_off;
     $else
-      if sys_context('userenv', 'client_identifier') is null then
-        return global_level_cached;
+      l_client_id := sys_context('userenv', 'client_identifier');
+      g_client_id := l_client_id;
+      if l_client_id is not null then
+        l_level := get_client_level(l_client_id);
+        if l_level is not null then
+          -- The client level states explicitly what to keep.
+          g_history_size := 0;
+          if g_history_started is not null then
+            sync_history;
+          end if;
+          return l_level;
+        end if;
       end if;
-      return convert_level_char_to_num(get_pref(gc_pref_level));
+
+      l_level := global_level_cached;
+      -- An unknown global level is -1.
+      if l_level < gc_level_unit - 1 then
+        g_history_size := 0;
+        if g_history_started is not null then
+          sync_history;
+        end if;
+        return l_level;
+      end if;
+      l_settings := round(l_level / gc_level_unit);
+      l_level := l_level - l_settings * gc_level_unit;
+      l_revision := trunc(l_settings / gc_history_unit);
+      g_history_size := l_settings - l_revision * gc_history_unit;
+      if g_history_started is not null then
+        sync_history;
+      end if;
+      if p_scope is not null and l_revision > 0 then
+        if g_scope_revision is null or g_scope_revision <> l_revision then
+          load_scope_rules;
+        end if;
+        if g_scope_rules.count > 0 then
+          l_level := nvl(get_scope_level(p_scope), l_level);
+        end if;
+      end if;
+      g_history_level := l_level;
+      return l_level;
     $end
   end get_level_number;
 
@@ -669,21 +898,6 @@ as
     g_plugin_strict := p_enabled;
   end set_plugin_strict;
 
-  -- A cancelled call skips every handler and leaves the flag set. Trust it only
-  -- while the plugin is really on the call stack.
-  function in_plugin return boolean is
-  begin
-    if g_in_plugin_error then
-      for l_i in 1 .. utl_call_stack.dynamic_depth loop
-        if utl_call_stack.concatenate_subprogram(utl_call_stack.subprogram(l_i)) = 'LOGGER.RUN_PLUGIN' then
-          return true;
-        end if;
-      end loop;
-      g_in_plugin_error := false;
-    end if;
-    return false;
-  end in_plugin;
-
   procedure begin_log is
   begin
     g_log_id := null;
@@ -705,6 +919,201 @@ as
     g_last_error := p_code;
     g_failures := g_failures + 1;
   end mark_failure;
+
+  -- Deny and allow lists apply only when filters are set and a scope was provided.
+  function scope_allowed(p_scope in logger_logs.scope%type) return boolean
+  is
+    l_scope_lower logger_logs.scope%type;
+  begin
+    if p_scope is not null and (g_scope_deny.count > 0 or g_scope_allow.count > 0) then
+      l_scope_lower := lower(p_scope);
+
+      -- Deny list: matching scopes are never logged
+      for i in 1 .. g_scope_deny.count loop
+        if l_scope_lower like g_scope_deny(i) then
+          return false;
+        end if;
+      end loop;
+
+      -- Allow list: when non-empty, only matching scopes proceed to level check
+      if g_scope_allow.count > 0 then
+        for i in 1 .. g_scope_allow.count loop
+          if l_scope_lower like g_scope_allow(i) then
+            return true;
+          end if;
+        end loop;
+        return false;
+      end if;
+    end if;
+    return true;
+  end scope_allowed;
+
+  $if $$no_op $then
+  $else
+  -- Render a bounded selection. The full list can be far larger than the buffer.
+  procedure get_buffer_params(
+    p_params in tab_param,
+    o_params out nocopy varchar2,
+    o_truncated out nocopy boolean)
+  is
+    c_max_params constant pls_integer := 4;
+    l_index pls_integer := p_params.first;
+    l_count pls_integer := 0;
+    l_pair varchar2(32767);
+    l_available pls_integer;
+  begin
+    o_truncated := false;
+    while l_index is not null loop
+      l_available := logger_buffer.gc_max_params_bytes - nvl(lengthb(o_params), 0) - 1;
+      if l_count = c_max_params or l_available <= 0 then
+        o_truncated := true;
+        exit;
+      end if;
+      l_pair := p_params(l_index).name || ': ';
+      if nvl(lengthb(l_pair), 0) + nvl(lengthb(p_params(l_index).val), 0) > l_available then
+        l_pair := substrb(l_pair || substrb(p_params(l_index).val, 1, l_available), 1, l_available);
+        o_truncated := true;
+      else
+        l_pair := l_pair || p_params(l_index).val;
+      end if;
+      o_params := o_params || case when l_count > 0 then gc_line_feed end || l_pair;
+      l_count := l_count + 1;
+      l_index := p_params.next(l_index);
+    end loop;
+  end get_buffer_params;
+
+  -- Decides once per call, captures the entry and returns whether to store it.
+  -- Runs before the insert, because a strict plugin can raise afterwards.
+  function capture_and_check(
+    p_level in logger_logs.logger_level%type,
+    p_text in varchar2,
+    p_scope in logger_logs.scope%type,
+    p_params in tab_param,
+    p_ref_id in logger_logs.ref_id%type)
+    return boolean
+  is
+    l_level number;
+    l_params varchar2(32767);
+    l_truncated boolean := false;
+  begin
+    if not scope_allowed(p_scope) then
+      return false;
+    end if;
+    l_level := get_level_number(p_scope);
+
+    if l_level > g_off and not in_plugin then
+      begin
+        if g_buffer_detail = 'PARAMS' then
+          get_buffer_params(p_params, l_params, l_truncated);
+        end if;
+        logger_buffer.capture(
+          p_level_number => p_level,
+          p_level_name => convert_level_num_to_char(p_level),
+          p_scope => p_scope,
+          p_text => p_text,
+          p_params => l_params,
+          p_params_truncated => l_truncated,
+          p_ref_id => nvl(p_ref_id, g_ref_id));
+      exception
+        when others then
+          -- The history must never cost a log entry.
+          g_buffer_detail := null;
+          g_buffer_error := sqlcode;
+      end;
+    end if;
+
+    return l_level >= p_level;
+  end capture_and_check;
+
+  -- Keeps a suppressed call for the next error. Runs right after OK_TO_LOG,
+  -- which refreshed the settings unless a filter blocked the call.
+  procedure keep_history(
+    p_level in logger_logs.logger_level%type,
+    p_text in varchar2,
+    p_scope in logger_logs.scope%type,
+    p_params in tab_param,
+    p_ref_id in logger_logs.ref_id%type)
+  is
+    l_params varchar2(32767);
+    l_truncated boolean;
+  begin
+    -- An explicit buffer belongs to the application.
+    if g_buffer_detail is not null or not scope_allowed(p_scope) or in_plugin then
+      return;
+    end if;
+    if g_history_size = 0 or g_history_level <= g_off or writing_history then
+      return;
+    end if;
+    if g_history_started is null then
+      logger_buffer.start_capture('PARAMS', g_history_size);
+      g_history_started := g_history_size;
+      g_history_client := g_client_id;
+    end if;
+    get_buffer_params(p_params, l_params, l_truncated);
+    logger_buffer.capture(
+      p_level_number => p_level,
+      p_level_name => convert_level_num_to_char(p_level),
+      p_scope => p_scope,
+      p_text => p_text,
+      p_params => l_params,
+      p_params_truncated => l_truncated,
+      p_ref_id => nvl(p_ref_id, g_ref_id));
+  exception
+    when others then
+      -- The history must never affect the caller. Start again with the next call.
+      g_history_started := null;
+  end keep_history;
+
+  -- Writes the kept calls as rows after the error itself is stored. They keep
+  -- their own time, but have higher IDs than the error.
+  procedure write_history(p_error_id in logger_logs.id%type)
+  is
+    pragma autonomous_transaction;
+    l_entry logger_buffer.rec_entry;
+    l_extra varchar2(32767);
+  begin
+    if g_history_started is null or g_buffer_detail is not null or in_plugin or writing_history then
+      return;
+    end if;
+    g_writing_history := true;
+    for i in 1 .. logger_buffer.entry_count loop
+      -- A trigger can also end the history with RESET_SESSION or BEGIN_BUFFER.
+      exit when g_history_started is null;
+      logger_buffer.take_entry(l_entry);
+      l_extra := 'History of log entry ' || p_error_id || gc_line_feed
+        || case when l_entry.truncated then '[truncated]' || gc_line_feed end
+        || case when l_entry.params is not null then
+             gc_line_feed || '*** Parameters ***' || gc_line_feed || gc_line_feed || l_entry.params end;
+      insert into logger_logs(
+        id, logger_level, text, time_stamp, scope, module, action, user_name,
+        client_identifier, extra, sid, client_info, ref_id)
+      values(
+        logger_logs_seq.nextval, l_entry.level_number, l_entry.text,
+        l_entry.time_stamp, l_entry.scope,
+        sys_context('userenv','module'), sys_context('userenv','action'),
+        $if $$apex $then
+        nvl(apex_application.g_user,user),
+        $else
+        user,
+        $end
+        sys_context('userenv','client_identifier'), l_extra,
+        to_number(sys_context('userenv','sid')), sys_context('userenv','client_info'),
+        l_entry.ref_id);
+    end loop;
+    commit;
+    g_writing_history := false;
+    -- A trigger on LOGGER_LOGS that logs changes ID and status.
+    mark_stored(p_error_id);
+  exception
+    when others then
+      rollback;
+      -- The error is stored. Keep its ID and status, but count the lost history.
+      g_writing_history := false;
+      mark_stored(p_error_id);
+      g_failures := g_failures + 1;
+      g_history_started := null;
+  end write_history;
+  $end
 
   procedure persist_log(
     p_logger_level in logger_logs.logger_level%type,
@@ -985,9 +1394,6 @@ as
     p_scope in logger_logs.scope%type default null)
     return boolean
   is
-    l_scope_lower logger_logs.scope%type;
-    l_allow_matched boolean;
-
     $if $$logger_debug $then
       l_debug_scope varchar2(30) := 'ok_to_log';
     $end
@@ -1008,35 +1414,12 @@ as
         return false;
       end if;
 
-      -- Scope filter check (only when filters are set and a scope was provided)
-      if p_scope is not null and (g_scope_deny.count > 0 or g_scope_allow.count > 0) then
-        l_scope_lower := lower(p_scope);
-
-        -- Deny list: matching scopes are never logged
-        if g_scope_deny.count > 0 then
-          for i in 1 .. g_scope_deny.count loop
-            if l_scope_lower like g_scope_deny(i) then
-              return false;
-            end if;
-          end loop;
-        end if;
-
-        -- Allow list: when non-empty, only matching scopes proceed to level check
-        if g_scope_allow.count > 0 then
-          l_allow_matched := false;
-          for i in 1 .. g_scope_allow.count loop
-            if l_scope_lower like g_scope_allow(i) then
-              l_allow_matched := true;
-              exit;
-            end if;
-          end loop;
-          if not l_allow_matched then
-            return false;
-          end if;
-        end if;
+      pragma inline(scope_allowed, 'YES');
+      if not scope_allowed(p_scope) then
+        return false;
       end if;
 
-      return get_level_number >= p_level;
+      return get_level_number(p_scope) >= p_level;
     $end
   end ok_to_log;
 
@@ -1221,7 +1604,14 @@ as
     $if $$no_op $then
       null;
     $else
-      if ok_to_log(logger.g_error, p_scope) then
+      if p_text is not null then
+        l_text := p_text;
+      elsif l_error_code is not null then
+        l_text := sqlerrm;
+      end if;
+
+      if case when g_buffer_detail is null then ok_to_log(logger.g_error, p_scope)
+           else capture_and_check(logger.g_error, l_text, p_scope, p_params, p_ref_id) end then
         l_depth_from_bottom := find_first_external_depth_from_bottom;
         get_debug_info(
           o_unit => l_proc_name,
@@ -1257,12 +1647,6 @@ as
           end if;
         end;
 
-        if p_text is not null then
-          l_text := p_text;
-        elsif l_error_code is not null then
-          l_text := sqlerrm;
-        end if;
-
         l_extra := set_extra_with_params(p_extra => p_extra, p_params => p_params);
 
         persist_log(
@@ -1278,6 +1662,19 @@ as
           p_ref_id => p_ref_id,
           po_id => l_main_id);
 
+        -- Before the plugin, because a strict plugin can raise.
+        if l_main_id is not null and g_history_started is not null then
+          declare
+            l_plugin_log rec_logger_log := g_plug_logger_log_error;
+          begin
+            -- writing_history looks for this procedure on the call stack.
+            pragma inline(write_history, 'NO');
+            write_history(l_main_id);
+            -- A trigger on LOGGER_LOGS can log an error of its own.
+            g_plug_logger_log_error := l_plugin_log;
+          end;
+        end if;
+
         -- Plugin
         $if $$logger_plugin_error $then
 
@@ -1292,6 +1689,8 @@ as
           end if; -- not in_plugin
         $end
 
+      elsif g_history_size > 0 then
+        keep_history(logger.g_error, l_text, p_scope, p_params, p_ref_id);
       end if; -- ok_to_log
     $end
   exception
@@ -1344,7 +1743,8 @@ as
     $if $$no_op $then
       null;
     $else
-      if ok_to_log(logger.g_warning, p_scope) then
+      if case when g_buffer_detail is null then ok_to_log(logger.g_warning, p_scope)
+           else capture_and_check(logger.g_warning, p_text, p_scope, p_params, p_ref_id) end then
         log_internal(
           p_text => p_text,
           p_log_level => logger.g_warning,
@@ -1353,6 +1753,8 @@ as
           p_include_callstack => true,
           p_params => p_params,
           p_ref_id => p_ref_id);
+      elsif g_history_size > 0 then
+        keep_history(logger.g_warning, p_text, p_scope, p_params, p_ref_id);
       end if;
     $end
   exception
@@ -1388,7 +1790,8 @@ as
     $if $$no_op $then
       null;
     $else
-      if ok_to_log(logger.g_information, p_scope) then
+      if case when g_buffer_detail is null then ok_to_log(logger.g_information, p_scope)
+           else capture_and_check(logger.g_information, p_text, p_scope, p_params, p_ref_id) end then
         log_internal(
           p_text => p_text,
           p_log_level => logger.g_information,
@@ -1397,6 +1800,8 @@ as
           p_include_callstack => true,
           p_params => p_params,
           p_ref_id => p_ref_id);
+      elsif g_history_size > 0 then
+        keep_history(logger.g_information, p_text, p_scope, p_params, p_ref_id);
       end if;
     $end
   exception
@@ -1432,7 +1837,8 @@ as
     $if $$no_op $then
       null;
     $else
-      if ok_to_log(logger.g_debug, p_scope) then
+      if case when g_buffer_detail is null then ok_to_log(logger.g_debug, p_scope)
+           else capture_and_check(logger.g_debug, p_text, p_scope, p_params, p_ref_id) end then
         log_internal(
           p_text => p_text,
           p_log_level => logger.g_debug,
@@ -1441,6 +1847,8 @@ as
           p_include_callstack => true,
           p_params => p_params,
           p_ref_id => p_ref_id);
+      elsif g_history_size > 0 then
+        keep_history(logger.g_debug, p_text, p_scope, p_params, p_ref_id);
       end if;
     $end
   exception
@@ -2114,6 +2522,31 @@ as
     return g_can_update_logger_prefs;
   end can_update_logger_prefs;
 
+  $if $$no_op $then
+  $else
+  -- Every log call reads the LEVEL row, so that row carries a copy of the size.
+  -- Commit both at once. An open change of that row would block SET_LEVEL.
+  procedure store_error_history(p_size in varchar2) is
+    pragma autonomous_transaction;
+  begin
+    update logger_prefs set pref_value = p_size
+     where pref_type = g_pref_type_logger and pref_name = gc_pref_error_history
+       and pref_type collate binary = g_pref_type_logger and pref_name collate binary = gc_pref_error_history;
+    if sql%rowcount = 0 then
+      insert into logger_prefs(pref_type, pref_name, pref_value)
+      values (g_pref_type_logger, gc_pref_error_history, p_size);
+    end if;
+    update logger_prefs set history_size = to_number(p_size)
+     where pref_type = g_pref_type_logger and pref_name = gc_pref_level
+       and pref_type collate binary = g_pref_type_logger and pref_name collate binary = gc_pref_level;
+    commit;
+  exception
+    when others then
+      rollback;
+      raise;
+  end store_error_history;
+  $end
+
   procedure set_pref(
     p_pref_type in logger_prefs.pref_type%type,
     p_pref_name in logger_prefs.pref_name%type,
@@ -2141,6 +2574,7 @@ as
           numeric_logger_pref_name(l_pref_name),
           exact_spelling(l_pref_name, sys.odcivarchar2list(
             gc_pref_level,
+            gc_pref_error_history,
             gc_pref_include_call_stack,
             gc_pref_protect_admin_procs,
             gc_pref_install_schema,
@@ -2160,6 +2594,9 @@ as
         -- values cannot be silently truncated to an integer prefix.
         if is_numeric_logger_pref_name(l_pref_name) then
           l_pref_value := normalize_integer_pref(p_pref_value);
+        elsif l_pref_name = gc_pref_error_history then
+          l_pref_value := case when regexp_like(trim(p_pref_value), '^[0-9]{1,4}$')
+            then to_char(to_number(trim(p_pref_value))) end;
         elsif l_pref_name in (gc_pref_level, gc_pref_purge_min_level) then
           l_pref_value := convert_level_num_to_char(convert_level_char_to_num(upper(trim(p_pref_value))));
         elsif l_pref_name in (gc_pref_logger_debug, gc_pref_include_call_stack, gc_pref_protect_admin_procs) then
@@ -2175,6 +2612,9 @@ as
         elsif l_pref_name in (gc_pref_logger_debug, gc_pref_include_call_stack, gc_pref_protect_admin_procs)
           and l_pref_value is null then
           l_err_msg := 'must be TRUE or FALSE';
+        elsif l_pref_name = gc_pref_error_history
+          and (l_pref_value is null or to_number(l_pref_value) > gc_max_history) then
+          l_err_msg := 'must be an integer from 0 (off) to ' || gc_max_history;
         elsif is_numeric_logger_pref_name(l_pref_name) and (l_pref_value is null or not is_integer(l_pref_value)) then
           l_err_msg := 'must be a number or decimal value';
         elsif is_numeric_logger_pref_name(l_pref_name) and is_integer(l_pref_value) and to_number(l_pref_value) <= 0 then
@@ -2193,6 +2633,9 @@ as
         -- Route special preferences to their dedicated procedures
         if l_pref_name = gc_pref_level then
           logger.set_level(p_level => l_pref_value);
+          goto end_method;
+        elsif l_pref_name = gc_pref_error_history then
+          store_error_history(l_pref_value);
           goto end_method;
         end if;
 
@@ -2471,6 +2914,9 @@ as
       display_output('Debug Level',l_debug);
       display_output('Capture Call Stack',global_pref_cached(logger.gc_pref_include_call_stack));
       display_output('Protect Admin Procedures',committed_protection);
+      display_output('Error history',
+        case when nvl(get_pref(gc_pref_error_history), '0') = '0' then 'OFF'
+             else get_pref(gc_pref_error_history) || ' calls' end);
       display_output('APEX Tracing',l_apex);
       display_job('Log purge job', 'LOGGER_PURGE_JOB', 'logger.purge');
       display_job('Client expiry job', 'LOGGER_UNSET_PREFS_BY_CLIENT', 'logger.unset_client_level');
@@ -2513,8 +2959,28 @@ as
 
       display_output('For all client info see', 'logger_prefs_by_client_id');
 
+      for r in (
+        select scope, logger_level, expires_utc from logger_scope_levels
+         where expires_utc is null or expires_utc > cast(sys_extract_utc(systimestamp) as date)
+         order by scope
+      ) loop
+        display_output('Scope level', r.scope || ' = ' || r.logger_level || ', expires: '
+          || case when r.expires_utc is null then 'never'
+               else to_char(r.expires_utc, 'yyyy-mm-dd hh24:mi:ss', 'nls_calendar=gregorian') || ' UTC' end);
+      end loop;
+
     $end
   end status;
+
+  function get_caller_info return varchar2 is
+  begin
+    return 'Host: '||sys_context('USERENV','HOST')
+      || ', IP: '||sys_context('USERENV','IP_ADDRESS')
+      || ', TERMINAL: '||sys_context('USERENV','TERMINAL')
+      || ', OS_USER: '||sys_context('USERENV','OS_USER')
+      || ', CURRENT_USER: '||sys_context('USERENV','CURRENT_USER')
+      || ', SESSION_USER: '||sys_context('USERENV','SESSION_USER');
+  end get_caller_info;
 
   procedure set_level(
     p_level in varchar2 default logger.g_debug_name,
@@ -2527,6 +2993,7 @@ as
     l_ctx varchar2(2000);
     l_include_call_stack varchar2(255);
     l_client_id_expire_hours number;
+    l_history_size number;
     l_expiry_pref logger_prefs.pref_value%type;
     l_created_date logger_prefs_by_client_id.created_date%type;
     l_expiry_date logger_prefs_by_client_id.expiry_date%type;
@@ -2558,12 +3025,7 @@ as
 
       -- As in 3.1.1, any caller may set a temporary client level (ADR-0021).
       if p_client_id is not null or admin_security_check then
-        l_ctx := 'Host: '||sys_context('USERENV','HOST');
-        l_ctx := l_ctx || ', IP: '||sys_context('USERENV','IP_ADDRESS');
-        l_ctx := l_ctx || ', TERMINAL: '||sys_context('USERENV','TERMINAL');
-        l_ctx := l_ctx || ', OS_USER: '||sys_context('USERENV','OS_USER');
-        l_ctx := l_ctx || ', CURRENT_USER: '||sys_context('USERENV','CURRENT_USER');
-        l_ctx := l_ctx || ', SESSION_USER: '||sys_context('USERENV','SESSION_USER');
+        l_ctx := get_caller_info;
 
         -- SYS_CONTEXT and APEX label entries and cannot act as filter thresholds.
         -- set_level('SYS_CONTEXT'/'APEX') is meaningless so remap to DEBUG.
@@ -2612,13 +3074,14 @@ as
           -- Global settings
           g_can_update_logger_prefs := true;
           -- An explicit global change also repairs a deleted LEVEL row.
+          l_history_size := to_number(nvl(global_pref_cached(gc_pref_error_history), '0'));
           merge into logger_prefs p
           using (select g_pref_type_logger pref_type, gc_pref_level pref_name from dual) s
              on (p.pref_type = s.pref_type and p.pref_name = s.pref_name
                and p.pref_type collate binary = s.pref_type and p.pref_name collate binary = s.pref_name)
           when matched then update set pref_value = l_level
-          when not matched then insert (pref_type, pref_name, pref_value)
-            values (s.pref_type, s.pref_name, l_level);
+          when not matched then insert (pref_type, pref_name, pref_value, history_size)
+            values (s.pref_type, s.pref_name, l_level, l_history_size);
           g_can_update_logger_prefs := false;
         end if;
 
@@ -2638,6 +3101,92 @@ as
       g_can_update_logger_prefs := false;
       raise;
   end set_level;
+
+  procedure set_scope_level(
+    p_scope in varchar2,
+    p_level in varchar2,
+    p_expire_hours in number)
+  is
+    pragma autonomous_transaction;
+    l_scope varchar2(32767) := lower(p_scope);
+    l_level varchar2(32767) := upper(trim(p_level));
+    l_now date := cast(sys_extract_utc(systimestamp) as date);
+    l_expires date;
+    l_count pls_integer;
+    l_id logger_logs.id%type;
+  begin
+    $if $$no_op $then
+      raise_application_error(-20000, 'The NO-OP version of Logger cannot set a scope level.');
+    $else
+      if admin_security_check then
+        assert(lengthb(l_scope) <= 1000, 'p_scope is required and limited to 1000 bytes');
+        assert(substr(l_scope, -1) not in ('.', '%'),
+          'Name the scope without a wildcard. The rule includes everything below it.');
+        if is_integer(l_level) then
+          l_level := convert_level_num_to_char(to_number(l_level));
+        end if;
+        assert(is_valid_level(l_level)
+            and convert_level_char_to_num(l_level) not in (g_sys_context, g_apex),
+          'p_level must be OFF, PERMANENT, ERROR, WARNING, INFORMATION, DEBUG or TIMING');
+        -- A linguistic comparison also accepts similar names. Store the exact one.
+        l_level := convert_level_num_to_char(convert_level_char_to_num(l_level));
+        assert(p_expire_hours is null or p_expire_hours > 0,
+          'p_expire_hours must be positive. Use NULL for a rule without expiry.');
+        l_expires := l_now + p_expire_hours / 24;
+
+        -- Serialize administrators for the limit. Log calls only read.
+        lock table logger_scope_levels in exclusive mode;
+        delete from logger_scope_levels
+         where expires_utc <= l_now
+            or (scope = l_scope and scope collate binary = l_scope);
+        select count(*) into l_count from logger_scope_levels;
+        assert(l_count < gc_max_scope_rules,
+          'No more than ' || gc_max_scope_rules || ' scope levels can be active. Remove one first.');
+        insert into logger_scope_levels(scope, logger_level, expires_utc)
+        values (l_scope, l_level, l_expires);
+
+        logger.ins_logger_logs(
+          p_logger_level => logger.g_information,
+          p_text => 'Log level set to ' || l_level || ' for scope: ' || l_scope || ', expires: '
+            || case when l_expires is null then 'never'
+                 else to_char(l_expires, 'yyyy-mm-dd hh24:mi:ss', 'nls_calendar=gregorian') || ' UTC' end
+            || ' by ' || get_caller_info,
+          po_id => l_id);
+      end if;
+    $end
+    commit;
+  exception
+    when others then
+      rollback;
+      raise;
+  end set_scope_level;
+
+  procedure unset_scope_level(p_scope in varchar2)
+  is
+    pragma autonomous_transaction;
+    l_id logger_logs.id%type;
+  begin
+    $if $$no_op $then
+      null;
+    $else
+      if admin_security_check then
+        assert(p_scope is not null, 'p_scope is a required value');
+        delete from logger_scope_levels
+         where scope = lower(p_scope) and scope collate binary = lower(p_scope);
+        if sql%rowcount > 0 then
+          logger.ins_logger_logs(
+            p_logger_level => logger.g_information,
+            p_text => 'Log level removed for scope: ' || lower(p_scope) || ' by ' || get_caller_info,
+            po_id => l_id);
+        end if;
+      end if;
+    $end
+    commit;
+  exception
+    when others then
+      rollback;
+      raise;
+  end unset_scope_level;
 
   procedure unset_client_level(p_client_id in logger_prefs_by_client_id.client_id%type)
   as
@@ -3054,6 +3603,79 @@ as
     g_excluded_items(g_excluded_items.last) := l_name;
   end exclude_apex_item;
 
+  procedure begin_buffer(
+    p_detail in varchar2 default 'TEXT',
+    p_max_entries in pls_integer default 64)
+  is
+    l_detail varchar2(32767) := upper(trim(p_detail));
+  begin
+    $if $$no_op $then
+      null;
+    $else
+      if in_plugin then
+        raise_application_error(-20000, 'Cannot start the log buffer inside an error plugin');
+      end if;
+      assert(l_detail in ('TEXT', 'PARAMS'), 'Invalid buffer detail. Use TEXT or PARAMS.');
+      assert(p_max_entries between 1 and 1000, 'Invalid buffer size. Use 1 to 1000 entries.');
+      g_buffer_detail := null;
+      g_history_started := null;
+      -- Not guarded. After a recompilation of LOGGER_BUFFER, only an unhandled
+      -- ORA-04068 lets the session use the package again.
+      logger_buffer.start_capture(l_detail, p_max_entries);
+      g_buffer_error := null;
+      g_buffer_detail := l_detail;
+    $end
+  end begin_buffer;
+
+  function buffer_snapshot return clob is
+  begin
+    $if $$no_op $then
+      return null;
+    $else
+      if g_buffer_error is null then
+        -- No active buffer, no history.
+        if g_buffer_detail is null then
+          return null;
+        end if;
+        return logger_buffer.snapshot;
+      end if;
+      return 'Buffered log history unavailable: ORA-' || to_char(abs(g_buffer_error), 'fm00000');
+    $end
+  exception
+    when others then
+      -- Usually called as an argument of log_error. Never replace that error.
+      return 'Buffered log history unavailable: ORA-' || to_char(abs(sqlcode), 'fm00000');
+  end buffer_snapshot;
+
+  procedure discard_buffer is
+  begin
+    $if $$no_op $then
+      null;
+    $else
+      if g_buffer_detail is not null then
+        g_buffer_detail := null;
+        logger_buffer.stop_capture;
+      end if;
+      g_buffer_error := null;
+    $end
+  exception
+    when others then
+      -- The recompilation that caused this has already discarded the history.
+      g_buffer_error := null;
+  end discard_buffer;
+
+  procedure end_buffer is
+  begin
+    $if $$no_op $then
+      null;
+    $else
+      if in_plugin then
+        raise_application_error(-20000, 'Cannot stop the log buffer inside an error plugin');
+      end if;
+      discard_buffer;
+    $end
+  end end_buffer;
+
   procedure reset_session is
     l_empty rec_logger_log;
   begin
@@ -3073,6 +3695,11 @@ as
     g_plug_logger_log_error := l_empty;
     gc_empty_tab_param.delete;
     g_excluded_items.delete;
+    discard_buffer;
+    $if $$no_op $then
+    $else
+      stop_history;
+    $end
   end reset_session;
 
 end logger;

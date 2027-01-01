@@ -1,10 +1,13 @@
 -- Note: this trigger fires on INSERT and UPDATE only, not DELETE.
 -- DELETEs on logger_prefs are intentionally unguarded: del_pref handles
 -- permission checks in PL/SQL and the install/test scripts rely on direct DELETEs.
+-- SCOPE_REVISION is left out because AIUD_LOGGER_SCOPE_LEVELS maintains it.
 create or replace trigger biu_logger_prefs
-  before insert or update on logger_prefs
+  before insert or update of pref_type, pref_name, pref_value, history_size on logger_prefs
   for each row
 declare
+  l_rules pls_integer;
+
   function is_numeric_logger_pref_name(p_pref_name in logger_prefs.pref_name%type)
     return boolean
   as
@@ -55,6 +58,14 @@ begin
         logger.g_timing_name || ', ' || logger.g_sys_context_name || ', ' || logger.g_apex_name);
     end if;
 
+    -- A new LEVEL row must not hide existing scope rules.
+    if inserting and :new.pref_type = logger.g_pref_type_logger and :new.pref_name = 'LEVEL' then
+      select count(*) into l_rules from logger_scope_levels where rownum = 1;
+      if l_rules > 0 then
+        :new.scope_revision := logger_logs_seq.nextval;
+      end if;
+    end if;
+
     -- Allow for null to be used for Plugins, then default to NONE
     if :new.pref_type = logger.g_pref_type_logger
       and :new.pref_name like 'PLUGIN_FN%'
@@ -68,7 +79,8 @@ begin
       and not (
         is_numeric_logger_pref_name(:new.pref_name)
         or :new.pref_name in (
-        'INCLUDE_CALL_STACK'
+        'ERROR_HISTORY'
+        ,'INCLUDE_CALL_STACK'
         ,'INSTALL_SCHEMA'
         ,'LEVEL'
         ,'LOGGER_DEBUG'

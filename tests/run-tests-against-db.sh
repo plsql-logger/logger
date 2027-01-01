@@ -296,6 +296,11 @@ run_logic_tests() {
   run_named_tests "$1" "$2" "sql/logger/test_status.sql" "status output formats and escaping"
   run_named_tests "$1" "$2" "sql/logger/test_required_prefs.sql" "required preferences and LEVEL repair"
   run_named_tests "$1" "$2" "sql/logger/test_failure_isolation.sql" "logging failure isolation"
+  run_named_tests "$1" "$2" "sql/logger/test_buffer.sql" "session log buffer"
+  run_named_tests "$1" "$2" "sql/logger/test_buffer_failure.sql" "log buffer failure isolation"
+  run_named_tests "$1" "$2" "sql/logger/test_error_history.sql" "automatic error history"
+  run_named_tests "$1" "$2" "sql/logger/test_buffer_sequence.sql" "log buffer number range"
+  run_named_tests "$1" "$2" "sql/logger/test_scope_levels.sql" "scope levels"
   run_named_tests "$1" "$2" "logger_runtime_test.sql" "timers, parameters and transaction isolation"
   run_named_tests "$1" "$2" "sql/logger/test_retention_sign.sql" "retention sign safety"
   run_named_tests "$1" "$2" "sql/logger/test_level_purge.sql" "level and purge safety"
@@ -495,7 +500,7 @@ SELECT 'CLEAN_FLAGS=' || count(*)
 SELECT 'INVALID=' || count(*)
   FROM user_objects
  WHERE status = 'INVALID'
-   AND object_name IN ('LOGGER', 'LOGGER_CONFIGURE', 'BIU_LOGGER_PREFS',
+   AND object_name IN ('LOGGER', 'LOGGER_BUFFER', 'LOGGER_CONFIGURE', 'BIU_LOGGER_PREFS',
                        'BIU_LOGGER_APEX_ITEMS', 'LOGGER_LOGS_TERSE',
                        'LOGGER_LOGS_5_MIN', 'LOGGER_LOGS_60_MIN');
 EXIT

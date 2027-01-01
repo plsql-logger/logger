@@ -2,7 +2,7 @@
 
 # Logger API
 
-[Messages](#main-logger-procedures) · [Parameters](#append_param) · [Levels](#logger-levels) · [Set level](#set-logging-level) · [Timers](#timing-procedures) · [Reference ID](#reference-id) · [Scope filters](#scope-filters)
+[Messages](#main-logger-procedures) · [Parameters](#append_param) · [Levels](#logger-levels) · [Set level](#set-logging-level) · [Levels per scope](#set_scope_level) · [Timers](#timing-procedures) · [Reference ID](#reference-id) · [Scope filters](#scope-filters) · [Log buffer](#log-buffer)
 
 [Preferences](#set_pref) · [Purge](#purge) · [Diagnostics](#logging-diagnostics) · [Session reset](#session-reset) · [Sensitive inputs](#sensitive-inputs)
 
@@ -50,7 +50,8 @@ preferences.
 
 Call `logger.reset_session` when returning a pooled connection, including
 after exceptions. It clears reference ID, filters, timers, last ID, diagnostics,
-failure count, strict plugin mode, callback record and APEX exclusions.
+failure count, strict plugin mode, callback record, APEX exclusions and the
+[log buffer](#log-buffer).
 It leaves the transaction, CLIENT_IDENTIFIER and stored preferences intact.
 The pool must manage the identifier. An active error plugin cannot reset Logger.
 
@@ -636,7 +637,8 @@ Administrative checks and the protection setting displayed by `status` use
 the committed value even for the writer. See [preference visibility](operations.md#preference-visibility)
 for the effect of SERIALIZABLE transactions on cached reads across sessions.
 
-**Exception** — `set_pref('LOGGER', 'LEVEL', ...)` delegates to the autonomous
+**Exceptions** — `set_pref('LOGGER', 'ERROR_HISTORY', ...)` commits on its own.
+`set_pref('LOGGER', 'LEVEL', ...)` delegates to the autonomous
 `set_level`. A successful level change survives caller rollback and leaves
 other pending work uncommitted. End any direct change to the same
 `LOGGER_PREFS` row first, such as an owner's DELETE. Otherwise the level change
@@ -1355,10 +1357,154 @@ exec logger.clear_scope_filters
 
 [↑ API index](#logger-api)
 
+## Log buffer
+
+Production often runs at ERROR, so the steps before an error are missing. The
+buffer keeps the most recent calls of a session in memory, even those below
+the active level. Store the history together with the error.
+
+**Writer**
+
+```sql
+create or replace procedure demo_buffer(p_order_id in number)
+as
+  l_scope constant varchar2(1000) := 'demo_buffer';
+  l_history clob;
+begin
+  logger.begin_buffer;
+  logger.log('Order loaded', l_scope);
+  logger.log('Discount calculated', l_scope);
+  if p_order_id is null then
+    raise_application_error(-20004, 'Order ID required');
+  end if;
+  logger.end_buffer;
+exception
+  when others then
+    -- End the buffer first, so it cannot outlive the request.
+    l_history := logger.buffer_snapshot;
+    logger.end_buffer;
+    logger.log_error('Order failed', l_scope, l_history);
+    raise;
+end demo_buffer;
+/
+exec demo_buffer(42)
+```
+
+After a failed call, `EXTRA` of the error row contains the two steps with their UTC times.
+
+- The buffer records `log`, `log_information`, `log_warning` and `log_error`,
+  including calls that Logger also stores in the table.
+- Calls blocked by a [scope filter](#scope-filters) or an effective level of OFF are not recorded.
+- The number of entries is the only limit for the whole buffer. The oldest entries go first.
+  Each text keeps at most 1024 bytes and all parameters 512 bytes. See
+  [memory per session](operations.md#memory-for-log-histories).
+- This buffer is never written by itself. For that, see the [automatic error history](#automatic-error-history). It contains whatever the application logged.
+  Stored with an error, it is kept as long as that error, even if separate DEBUG rows would
+  be purged earlier. An [error plugin](plugins.md) receives it as part of `EXTRA`.
+- All code in the same session with EXECUTE on LOGGER can read the history, even without
+  access to the log tables. Other sessions cannot.
+- Call `logger.reset_session` or `end_buffer` when a request ends. In a connection pool the
+  next request otherwise finds the history of the previous one.
+- Recording a suppressed call costs about three to four times as much as skipping it.
+- The buffer cannot be started or stopped inside an error plugin. A no-op installation
+  accepts all calls, and `buffer_snapshot` returns NULL.
+
+If the internal package `LOGGER_BUFFER` is recompiled while a buffer is active, log calls
+continue and the snapshot names the error instead of the history. The next `begin_buffer` can raise
+ORA-04068 once. Calling it again starts a new buffer.
+
+### Automatic error history
+
+The owner can switch on a history for all sessions without changing the application.
+Logger then keeps the last suppressed calls of each session and writes them to
+`LOGGER_LOGS` as individual rows when it stores an error.
+
+**Owner**
+
+```sql
+exec logger.set_pref('LOGGER', 'ERROR_HISTORY', '100')
+```
+
+`0` switches it off, which is the default. The maximum is 1000. Like LEVEL, the setting takes
+effect immediately, also in running sessions, and survives a rollback of the caller.
+
+**Reader**
+
+```sql
+select time_stamp, logger_level, scope, text
+  from logger_logs
+ where id = :error_id
+    or extra like 'History of log entry ' || :error_id || chr(10) || '%'
+ order by time_stamp, id;
+```
+
+- The rows keep the level, scope, reference ID and time of the call. `EXTRA` names the error
+  and contains the first four parameters. Module, action and client are those at the time of
+  the error. Calls that Logger stored anyway are not written again.
+- Their IDs are higher than that of the error. Sort by `TIME_STAMP`.
+- Like the log buffer, it covers `log`, `log_information`, `log_warning` and `log_error` and has
+  the same limits for text and parameters. `[truncated]` in `EXTRA` marks shortened entries.
+- Scope filters and a level of OFF apply. An active client override discards the history,
+  and the session keeps none while it lasts.
+- A new size applies to the running history and keeps its newest entries.
+- `reset_session` and another client identifier start a new history. Logger notices another
+  identifier with the next call that reads the level. In a connection pool call `reset_session`
+  for each request, otherwise an error can also show calls of the previous one.
+- `begin_buffer` discards the automatic history. Until `end_buffer` the application controls
+  the buffer and Logger writes no rows. `buffer_snapshot` and `end_buffer` do not apply to the
+  automatic history.
+- The error comes first. If Logger cannot write the history, the error keeps its ID and status
+  and `log_failure_count` increases.
+- The rows follow the retention of their own level. The default purge removes DEBUG rows
+  earlier than the error.
+- Error plugins receive only the error itself. Calls that a trigger on `LOGGER_LOGS` makes
+  while Logger writes the history are not recorded.
+
+### BEGIN_BUFFER
+
+Starts an empty buffer. A running buffer is discarded.
+
+#### Syntax
+```sql
+logger.begin_buffer(
+  p_detail in varchar2 default 'TEXT',
+  p_max_entries in pls_integer default 64);
+```
+
+#### Parameters
+| Parameter | Description |
+| :--- | :--- |
+| `p_detail` | `TEXT` records level, scope, reference ID and text. `PARAMS` adds the first four parameters. |
+| `p_max_entries` | Number of calls to keep, 1 to 1000. It determines the [memory per session](operations.md#memory-for-log-histories). |
+
+### BUFFER_SNAPSHOT
+
+Returns the history as readable text, oldest entry first, and keeps the
+buffer running. Returns NULL without a buffer or before the first call.
+
+#### Syntax
+```sql
+logger.buffer_snapshot
+  return clob;
+```
+
+### END_BUFFER
+
+Stops recording and discards the history.
+
+#### Syntax
+```sql
+logger.end_buffer;
+```
+
+[↑ API index](#logger-api)
+
 ## Set logging level
 
-Logger has a global level and optional overrides for single client identifiers. An
-override takes precedence. Without one the global level applies.
+Logger has a global level, optional levels per scope and optional overrides for
+single client identifiers. An active client override takes precedence, followed by
+the longest matching scope and the global level. [Scope filters](#scope-filters) of the
+session always come first.
 
 This keeps production at ERROR and still lets you log one user, session or job at DEBUG.
 The session to be logged must carry the identifier. Set it there with
@@ -1446,6 +1592,57 @@ optional cleanup job.
 ```sql
 exec logger.unset_client_level('my_client_id')
 exec logger.unset_client_level
+```
+
+### SET_SCOPE_LEVEL
+
+Sets the level for a scope and everything below it, in all sessions without an
+active client override. Use it to trace one module in production or to
+quiet a noisy one. Running sessions follow the change without reconnecting.
+
+A rule for `orders` covers `orders` and `orders.invoice`, but not `orders2`.
+If several rules match, the longest scope wins. The rule can raise or lower the level.
+Where OFF is the effective level, errors are suppressed as well. A longer rule or an
+active client override can still enable logging below a scope set to OFF.
+
+#### Syntax
+```sql
+logger.set_scope_level(
+  p_scope in varchar2,
+  p_level in varchar2,
+  p_expire_hours in number);
+```
+
+#### Parameters
+| Parameter | Description |
+| :--- | :--- |
+| `p_scope` | Scope without a wildcard, at most 1000 bytes. Case-insensitive. An existing rule for the same scope is replaced. |
+| `p_level` | Name or integer of OFF, PERMANENT, ERROR, WARNING, INFORMATION, DEBUG or TIMING. |
+| `p_expire_hours` | Lifetime in hours, fractions allowed. Required. NULL keeps the rule until you remove it. |
+
+Protected mode requires the installation owner, as for the global level. At most 32 rules can be
+active. Changes survive a rollback of the caller and leave a log entry. A no-op installation
+raises ORA-20000.
+
+#### Example
+**Owner**
+
+```sql
+exec logger.set_scope_level('orders', 'DEBUG', 2)
+exec logger.set_scope_level('orders.poll', 'ERROR', null)
+exec logger.status
+exec logger.unset_scope_level('orders')
+exec logger.unset_scope_level('orders.poll')
+```
+
+### UNSET_SCOPE_LEVEL
+
+Removes the rule for exactly this scope. Rules below it stay. Protected mode requires the
+installation owner. A missing rule is not an error.
+
+#### Syntax
+```sql
+logger.unset_scope_level(p_scope in varchar2);
 ```
 
 ### UNSET_CLIENT_LEVEL_ALL

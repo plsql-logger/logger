@@ -30,6 +30,22 @@ begin
   new_id := logger.log_error('after upgrade','patch.after');
   select count(*) into n from patch_hits where id = new_id;
   if n <> 1 then raise_application_error(-20100,'Plugin did not record the new log'); end if;
+
+  -- New features stay off until someone configures them.
+  select count(*) into n from logger_logs where extra like 'History of log entry %';
+  if n <> 0 or logger.ok_to_log('DEBUG','patch.scope') then
+    raise_application_error(-20100,'New features active after upgrade');
+  end if;
+  logger.set_scope_level('patch.scope', 'DEBUG', 1);
+  expect(case when logger.ok_to_log('DEBUG','patch.scope') then 'on' end, 'on', 'scope level');
+  logger.unset_scope_level('patch.scope');
+  logger.set_pref('LOGGER', 'ERROR_HISTORY', '5');
+  logger.log('step', 'patch.history');
+  new_id := logger.log_error('error', 'patch.history');
+  select count(*) into n from logger_logs
+   where text = 'step' and extra like 'History of log entry ' || new_id || chr(10) || '%';
+  expect(n, '1', 'error history rows');
+  logger.set_pref('LOGGER', 'ERROR_HISTORY', '0');
 end;
 /
 exec logger.set_pref('LOGGER','PLUGIN_FN_ERROR','NONE')

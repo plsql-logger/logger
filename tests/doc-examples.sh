@@ -92,7 +92,18 @@ begin
     if sqlcode <> -20003 then raise; end if;
     check_error(sqlcode);
   end;
-  dbms_output.put_line('All three handlers logged and re-raised their application error');
+  logger.reset_session;
+  begin
+    demo_buffer(null);
+    raise_application_error(-20198, 'Buffer example error swallowed');
+  exception when others then
+    if sqlcode <> -20004 then raise; end if;
+    check_error(sqlcode);
+  end;
+  if logger.buffer_snapshot is not null then
+    raise_application_error(-20199, 'Buffer outlived the failed call');
+  end if;
+  dbms_output.put_line('All four handlers logged and re-raised their application error');
 end;
 /
 SQL
@@ -104,9 +115,11 @@ begin
   select count(distinct scope) into l_count from logger_logs
    where (scope = 'p_demo_procedure' and error_code = -20001)
       or (scope = 'demo_parameters' and error_code = -20002)
-      or (scope = 'pkg_example.process_order' and error_code = -20003);
-  if l_count <> 3 then raise_application_error(-20195, 'Missing scope or error code'); end if;
-  dbms_output.put_line('All three error scopes and codes verified');
+      or (scope = 'pkg_example.process_order' and error_code = -20003)
+      or (scope = 'demo_buffer' and error_code = -20004 and call_stack like 'ORA-20004%'
+          and extra like '%Order loaded%Discount calculated%');
+  if l_count <> 4 then raise_application_error(-20195, 'Missing scope or error code'); end if;
+  dbms_output.put_line('All four error scopes and codes verified');
   -- The fresh Writer run logs one payment in each demo. Check the
   -- positive controls too, so disabling logging cannot pass this test.
   select count(*) into l_count from logger_logs

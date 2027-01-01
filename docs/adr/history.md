@@ -183,6 +183,39 @@ state needs an owner and a clear lifetime.
   narrow a trace without changing the global level. A string-indexed array
   could raise ORA-06502 after a change of `NLS_SORT` and lose entries.
   Lists preserve the filters when the sort order changes.
+- **Log buffer.** See [ADR-0025](ADR-PLSQL-LOGGER-0025-buffer-recent-calls-in-session-memory.md).
+  Patrick Barel proposed buffering suppressed calls in OraOpenSource pull
+  requests 235 and 245. On Oracle Free 23.26.3 a suppressed call takes 3.7 µs
+  without a buffer and 12 µs with one. PARAMS raises that to 14.7 µs.
+- **Automatic error history.** Patrick Barel uses his extension in production with
+  100 entries and hundreds of sessions, always on and written as rows. We added this as the
+  central setting `ERROR_HISTORY`. Reading it as a second preference row made suppressed
+  calls on Standard Edition 2 19.33 about 50% slower, 20.4 instead of 13.5 µs, even when
+  switched off. A copy on the LEVEL row reduced that to about 2%.
+- **No byte limit for log histories.** The first design also limited the content to 64 KiB
+  per session. We removed it before the release, because a size of 100 did not always keep
+  100 entries. PL/SQL needed about 500 to 800 bytes per entry on top of its content, so the
+  limit never described the real memory anyway. 200,000 calls of changing length left the
+  memory constant. Capture became 2 to 7% faster. We kept the maximum of 1000 entries and
+  the default of 64 for `begin_buffer`.
+- **Levels per scope.** See [ADR-0026](ADR-PLSQL-LOGGER-0026-set-levels-per-scope.md).
+  The idea comes from Patrick Barel and Milco Numan, OraOpenSource pull
+  request 229. There the scope outranked the client level.
+- **Finding changed rules.** The first design read all rules as one cached
+  text. Without a result cache even callers without rules paid about 60% more
+  on Standard Edition 2 19.33, and with eight rules a call took 95 to 100 µs.
+  Loading the rules once per session was fast, but running sessions missed
+  changes until a reset, and a rollback could hide a valid rule. The revision
+  on the LEVEL row keeps changes immediate and takes 13.4 µs without rules and
+  17 to 20 µs with eight. A separate revision table would need a second read.
+- **Expired rules in long sessions.** Expiry changes no revision. A match on an
+  expired rule took 23 instead of 14 µs until the session ended, and 189 µs with
+  32 nested rules. Reload once after such a match.
+- **Validation.** `validate_logger` accepted a missing or disabled trigger on
+  the scope rules. Name the trigger and fail.
+- **Rules outside the API.** With CHAR semantics, direct DML could store
+  scopes above 1000 bytes. The cached text of the first design overflowed and
+  calls with a scope lost their entry. Declare the column in bytes and reject wider ones.
 - **Pool reuse.** See [ADR-0021](ADR-PLSQL-LOGGER-0021-bound-client-overrides.md).
   Introduce reset_session to clear filters, timers, reference, diagnostics,
   callback data, strict mode and exclusions together after success or failure.
@@ -743,6 +776,9 @@ observations set no timing thresholds and do not cover 19c, ADB or RAC.
   cache administration outside the test. Repeat separately on 19c.
 - **Standard Edition 2** has no PL/SQL function result cache. Name the cost of a
   suppressed call in the upgrade guide. A second cache for one edition was rejected.
+  On 19.33, bypassing the cache on Enterprise Edition matched Standard Edition 2
+  within about 3%. Standard Edition 2 also creates segments immediately, so an unused
+  table already costs reads there.
 
 ### Shared cache and transaction isolation
 

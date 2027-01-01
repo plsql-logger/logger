@@ -149,7 +149,7 @@ as
     function admin_security_check
       return boolean;
 
-    function get_level_number
+    function get_level_number(p_scope in logger_logs.scope%type default null)
       return number;
 
     function include_call_stack
@@ -409,6 +409,16 @@ as
 
   procedure unset_client_level_all;
 
+  -- Level for a scope and everything below it, in all sessions without an
+  -- active client override. The longest matching scope wins.
+  -- p_expire_hours: required. NULL keeps the rule until it is removed.
+  procedure set_scope_level(
+    p_scope in varchar2,
+    p_level in varchar2,
+    p_expire_hours in number);
+
+  procedure unset_scope_level(p_scope in varchar2);
+
   procedure set_ref_id(p_ref_id in logger_logs.ref_id%type);
   procedure clear_ref_id;
 
@@ -416,6 +426,20 @@ as
   procedure allow_scope(p_scope in logger_logs.scope%type);
   procedure unset_scope(p_scope in logger_logs.scope%type);
   procedure clear_scope_filters;
+
+  -- Keeps recent log calls of this session in memory, including calls below
+  -- the active level. Starts empty and replaces a running buffer.
+  -- p_detail: TEXT or PARAMS.
+  procedure begin_buffer(
+    p_detail in varchar2 default 'TEXT',
+    p_max_entries in pls_integer default 64);
+
+  -- Readable history, oldest entry first. Does not clear the buffer.
+  function buffer_snapshot return clob;
+
+  -- Stops capturing and discards the history.
+  procedure end_buffer;
+
   -- Clear request state only. The pool owns CLIENT_IDENTIFIER and transactions.
   procedure reset_session;
   procedure exclude_apex_item(p_item_name in varchar2);

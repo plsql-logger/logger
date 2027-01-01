@@ -37,6 +37,8 @@ in the [decision history](history.md).
 | [ADR-PLSQL-LOGGER-0022](ADR-PLSQL-LOGGER-0022-filter-sensitive-snapshots.md) | accepted | Filter sensitive snapshots before persistence |
 | [ADR-PLSQL-LOGGER-0023](ADR-PLSQL-LOGGER-0023-check-object-identity-before-ddl.md) | accepted | Check object identity before DDL |
 | [ADR-PLSQL-LOGGER-0024](ADR-PLSQL-LOGGER-0024-preserve-scn-without-capture.md) | accepted | Preserve historical SCNs without collecting new ones |
+| [ADR-PLSQL-LOGGER-0025](ADR-PLSQL-LOGGER-0025-buffer-recent-calls-in-session-memory.md) | accepted | Buffer recent calls in session memory |
+| [ADR-PLSQL-LOGGER-0026](ADR-PLSQL-LOGGER-0026-set-levels-per-scope.md) | accepted | Set levels per scope |
 
 New architecturally significant choices must add or update an ADR when they
 are made. Implementation detail, routine bug fixes, and easily reversible local

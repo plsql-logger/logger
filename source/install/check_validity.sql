@@ -12,7 +12,8 @@ begin
   into l_count, l_invalid
   from user_objects
   where (object_name like 'LOGGER%'
-    or object_name in ('VALIDATE_LOGGER', 'BIU_LOGGER_PREFS', 'BIU_LOGGER_APEX_ITEMS'))
+    or object_name in ('VALIDATE_LOGGER', 'BIU_LOGGER_PREFS', 'BIU_LOGGER_APEX_ITEMS',
+                       'AIUD_LOGGER_SCOPE_LEVELS'))
     and status != 'VALID';
 
   if l_count > 0 then

@@ -37,6 +37,8 @@ trigger preserves the invariant even for privileged or legacy DML paths.
   privileges then determine who can write directly.
 - The package and trigger share validation knowledge that must remain aligned.
 - Install and migration scripts need controlled handling for existing data.
+- `SCOPE_REVISION` is the exception. The trigger on LOGGER_SCOPE_LEVELS maintains it,
+  so the owner can change it directly and is responsible for the effects.
 - The trigger guards inserts and updates only. The API uses `logger.del_pref`
   for custom preferences, but an owner or separately privileged caller can
   still issue a direct delete and is responsible for its effects.

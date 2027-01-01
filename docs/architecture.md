@@ -70,9 +70,11 @@ owning another Logger installation.
 | Building block | Responsibility |
 | --- | --- |
 | `LOGGER` package | Public API, filtering, context capture, persistence, configuration and purge operations |
+| `LOGGER_BUFFER` package | Internal session memory for the optional log buffer |
 | `LOGGER_LOGS` and `LOGGER_LOGS_APEX_ITEMS` | Persistent log records and optional APEX item values |
 | `LOGGER_PREFS` | Typed global configuration, retention and plugin settings |
 | `LOGGER_PREFS_BY_CLIENT_ID` | Expiring per-client log-level and call-stack overrides |
+| `LOGGER_SCOPE_LEVELS` | Levels for a scope and everything below it, optionally expiring |
 | Sequences and triggers | Log/APEX-item identity generation, preference write enforcement, normalization and validation |
 | Views | Operational projections for recent and terse log inspection |
 | `LOGGER_CONFIGURE` and `VALIDATE_LOGGER` | Feature detection, compilation, repair and validity verification |
@@ -165,8 +167,17 @@ Administrative checks and the protection line in `status` read the committed
 value in an autonomous transaction. See [preference visibility](operations.md#preference-visibility).
 See [ADR-PLSQL-LOGGER-0008](adr/ADR-PLSQL-LOGGER-0008-cache-preferences-with-graceful-fallback.md).
 
+Without an active client override, the longest matching row in
+`LOGGER_SCOPE_LEVELS` decides before the global level. Each session keeps the
+rules in memory. `AIUD_LOGGER_SCOPE_LEVELS` gives every change a new revision
+next to the global level, and a session reloads the rules when it differs.
+See [ADR-PLSQL-LOGGER-0026](adr/ADR-PLSQL-LOGGER-0026-set-levels-per-scope.md).
+
 Use the package API for preference changes. During regular operation the
-trigger rejects direct INSERT and UPDATE and validates package writes. DELETE is outside its scope. See
+trigger rejects direct INSERT and UPDATE and validates package writes. DELETE is outside its scope.
+Two internal columns on the LEVEL row save a second lookup per call. `HISTORY_SIZE` is a
+copy of `ERROR_HISTORY`, which `validate_logger` repairs if needed. `SCOPE_REVISION` belongs to
+`AIUD_LOGGER_SCOPE_LEVELS`, so the preference trigger does not guard it. Do not change either. See
 [ADR-PLSQL-LOGGER-0013](adr/ADR-PLSQL-LOGGER-0013-route-preference-writes-through-the-api.md).
 
 ### Why Logger retired the Global Application Context
@@ -196,10 +207,11 @@ for the measurement scope and limits.
 
 ### Session-local request context
 
-Reference IDs, scope allow/deny filters, and timer nesting are
+Reference IDs, scope allow/deny filters, the log buffer and timer nesting are
 Oracle package state scoped to the physical database session. Callers using a
 connection pool must call `logger.reset_session` before returning a connection.
-See [ADR-PLSQL-LOGGER-0014](adr/ADR-PLSQL-LOGGER-0014-keep-request-context-in-session-package-state.md).
+See [ADR-PLSQL-LOGGER-0014](adr/ADR-PLSQL-LOGGER-0014-keep-request-context-in-session-package-state.md)
+and, for the buffer, [ADR-PLSQL-LOGGER-0025](adr/ADR-PLSQL-LOGGER-0025-buffer-recent-calls-in-session-memory.md).
 
 ### Security
 

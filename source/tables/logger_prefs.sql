@@ -63,6 +63,23 @@ begin
 end;
 /
 
+-- Used on the LEVEL row only. 0 means no scope rules and no automatic history.
+declare
+  l_count pls_integer;
+begin
+  select count(1) into l_count from user_tab_columns
+   where table_name = 'LOGGER_PREFS' and column_name = 'SCOPE_REVISION';
+  if l_count = 0 then
+    execute immediate 'alter table logger_prefs add (scope_revision number default 0 not null)';
+  end if;
+  select count(1) into l_count from user_tab_columns
+   where table_name = 'LOGGER_PREFS' and column_name = 'HISTORY_SIZE';
+  if l_count = 0 then
+    execute immediate 'alter table logger_prefs add (history_size number default 0 not null)';
+  end if;
+end;
+/
+
 -- DDL commits independently. Drop only the known single-column key.
 -- A retry after DROP sees no key and proceeds directly to ADD.
 declare

@@ -25,6 +25,8 @@ Use the [API reference](logger-api.md) for signatures and examples.
 | Task | Guide |
 | --- | --- |
 | Investigate missing messages | [Read the logs](operations.md#read-the-logs) · [Logging diagnostics](logger-api.md#logging-diagnostics) |
+| Trace one module | [Levels per scope](logger-api.md#set_scope_level) |
+| See what led up to an error | [Error history](logger-api.md#automatic-error-history) · [Log buffer](logger-api.md#log-buffer) |
 | Trace one client | [Set the level](logger-api.md#set_level) · [Configuration](operations.md#configuration) |
 | Manage retention and storage | [Maintenance](operations.md#maintenance) · [Large values](operations.md#storage-of-large-values) |
 | Move a schema | [Data Pump](operations.md#data-pump) · [Revalidate](operations.md#revalidating-an-installation) |

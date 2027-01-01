@@ -257,10 +257,10 @@ The regular installer creates or upgrades the following objects.
 
 | Type | Names |
 | --- | --- |
-| Package and body | `LOGGER` |
+| Packages and bodies | `LOGGER`, `LOGGER_BUFFER` (internal) |
 | Procedures | `LOGGER_CONFIGURE`, `VALIDATE_LOGGER` |
-| Tables | `LOGGER_LOGS`, `LOGGER_LOGS_APEX_ITEMS`, `LOGGER_PREFS`, `LOGGER_PREFS_BY_CLIENT_ID` |
-| Triggers | `BIU_LOGGER_PREFS`, `BIU_LOGGER_APEX_ITEMS` |
+| Tables | `LOGGER_LOGS`, `LOGGER_LOGS_APEX_ITEMS`, `LOGGER_PREFS`, `LOGGER_PREFS_BY_CLIENT_ID`, `LOGGER_SCOPE_LEVELS` |
+| Triggers | `BIU_LOGGER_PREFS`, `BIU_LOGGER_APEX_ITEMS`, `AIUD_LOGGER_SCOPE_LEVELS` |
 | Sequences | `LOGGER_LOGS_SEQ`, `LOGGER_APX_ITEMS_SEQ` |
 | Views | `LOGGER_LOGS_5_MIN`, `LOGGER_LOGS_60_MIN`, `LOGGER_LOGS_TERSE` |
 | Secondary indexes, created if missing | `LOGGER_LOGS_IDX1`, `LOGGER_LOGS_REF_ID_IDX`, `LOGGER_APEX_ITEMS_IDX1` |
@@ -268,7 +268,8 @@ The regular installer creates or upgrades the following objects.
 
 Primary keys also have backing indexes. The no-op installer supplies
 the package, tables, triggers and views. It does not provision the
-regular configuration procedures, sequences, secondary indexes or jobs. Existing objects can remain after a switch.
+regular configuration procedures, sequences, secondary indexes, jobs or
+`AIUD_LOGGER_SCOPE_LEVELS`. Existing objects can remain after a switch.
 
 ## Uninstall
 

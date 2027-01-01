@@ -48,7 +48,7 @@ From the unpacked release directory, connect as the schema owner and run
 Applications can write with package `EXECUTE` alone.
 [Reading the logs](docs/operations.md#read-the-logs) requires separate access.
 
-**Updating from 27.1.0?** [Upgrade in place](docs/upgrade.md#updating-from-2710)
+**Updating from 27.1.0 or 27.1.1?** [Upgrade in place](docs/upgrade.md#updating-from-271x)
 without converting logs. If you have ever disabled `PROTECT_ADMIN_PROCS`,
 review the [administrative access fix](CHANGELOG.md#administrative-access)
 before your next maintenance window.
@@ -64,6 +64,8 @@ they are unless you migrate them.
 | Task | Guide |
 | --- | --- |
 | Trace one client without raising the global log level | [Client settings](docs/logger-api.md#set_level) |
+| Trace or quiet one module in all sessions | [Levels per scope](docs/logger-api.md#set_scope_level) |
+| See what led up to an error | [Error history](docs/logger-api.md#automatic-error-history) · [Log buffer](docs/logger-api.md#log-buffer) |
 | Measure a block of PL/SQL | [Timers](docs/logger-api.md#time_start) |
 | Inspect recent errors and manage retention | [Operations](docs/operations.md) |
 | Process a log entry with your own code | [Plugins](docs/plugins.md) |

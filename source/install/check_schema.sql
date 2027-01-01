@@ -6,6 +6,7 @@ declare
   c_items constant varchar2(30) := 'LOGGER_LOGS_APEX_ITEMS';
   c_prefs constant varchar2(30) := 'LOGGER_PREFS';
   c_clients constant varchar2(30) := 'LOGGER_PREFS_BY_CLIENT_ID';
+  c_scopes constant varchar2(30) := 'LOGGER_SCOPE_LEVELS';
   n number;
   type column_set is table of boolean index by varchar2(261);
   checked_columns column_set;
@@ -48,7 +49,7 @@ declare
     for c in (
       select table_name, column_name, data_default
         from user_tab_cols
-       where table_name in (c_logs,c_items,c_prefs,c_clients)
+       where table_name in (c_logs,c_items,c_prefs,c_clients,c_scopes)
          and user_generated = 'YES' and nullable = 'N'
          and virtual_column = 'NO' and identity_column = 'NO'
     ) loop
@@ -117,14 +118,17 @@ declare
   end;
 
   procedure check_trigger(p_name varchar2, p_table varchar2) is
+    l_found boolean := false;
   begin
     for t in (select table_owner,table_name,status from user_triggers where trigger_name = p_name) loop
+      l_found := true;
       if t.table_owner is null or t.table_owner <> user or t.table_name is null or t.table_name <> p_table then
         reject(p_name || ' expected on ' || p_table || ', found on ' || t.table_owner || '.' || t.table_name);
       elsif c_mode = 'VALIDATE' and t.status <> 'ENABLED' then
         reject(p_name || ' on ' || p_table || ' is ' || t.status);
       end if;
     end loop;
+    if c_mode = 'VALIDATE' and not l_found then reject('missing trigger ' || p_name || ' on ' || p_table); end if;
   end;
 
   procedure check_source(p_name varchar2, p_type varchar2, p_marker varchar2) is
@@ -154,7 +158,7 @@ declare
       -- Other objects may take IDs from the sequence. Dropping it would break them.
       select count(*) into n from user_dependencies where c_mode = 'UNINSTALL' and referenced_owner = user
         and referenced_type = 'SEQUENCE' and referenced_name = p_name
-        and name not in ('LOGGER','BIU_LOGGER_APEX_ITEMS','BI_LOGGER_LOGS');
+        and name not in ('LOGGER','BIU_LOGGER_APEX_ITEMS','BI_LOGGER_LOGS','BIU_LOGGER_PREFS','AIUD_LOGGER_SCOPE_LEVELS');
       if n > 0 then reject('external dependencies on ' || p_name); end if;
       -- NEXTVAL consumes one ID. LAST_NUMBER is a cache boundary.
       if c_mode = 'INSTALL' and l_high is not null then
@@ -226,11 +230,11 @@ begin
   for o in (select object_name,object_type from user_objects where object_type not in
     ('INDEX','TRIGGER','JOB','TABLE PARTITION','TABLE SUBPARTITION',
      'INDEX PARTITION','INDEX SUBPARTITION','LOB','PACKAGE BODY')
-    and object_name in ('LOGGER','LOGGER_CONFIGURE','VALIDATE_LOGGER','LOGGER_LOGS',
-      'LOGGER_LOGS_APEX_ITEMS','LOGGER_PREFS','LOGGER_PREFS_BY_CLIENT_ID','LOGGER_LOGS_SEQ',
+    and object_name in ('LOGGER','LOGGER_BUFFER','LOGGER_CONFIGURE','VALIDATE_LOGGER','LOGGER_LOGS',
+      'LOGGER_LOGS_APEX_ITEMS','LOGGER_PREFS','LOGGER_PREFS_BY_CLIENT_ID','LOGGER_SCOPE_LEVELS','LOGGER_LOGS_SEQ',
       'LOGGER_APX_ITEMS_SEQ','LOGGER_LOGS_TERSE','LOGGER_LOGS_5_MIN','LOGGER_LOGS_60_MIN')) loop
     if o.object_type <> case
-      when o.object_name = 'LOGGER' then 'PACKAGE'
+      when o.object_name in ('LOGGER','LOGGER_BUFFER') then 'PACKAGE'
       when o.object_name in ('LOGGER_CONFIGURE','VALIDATE_LOGGER') then 'PROCEDURE'
       when o.object_name in ('LOGGER_LOGS_SEQ','LOGGER_APX_ITEMS_SEQ') then 'SEQUENCE'
       when o.object_name in ('LOGGER_LOGS_TERSE','LOGGER_LOGS_5_MIN','LOGGER_LOGS_60_MIN') then 'VIEW'
@@ -238,6 +242,8 @@ begin
   end loop;
   check_source('LOGGER','PACKAGE','G_LOGGER_VERSION');
   check_source('LOGGER','PACKAGE BODY','INS_LOGGER_LOGS');
+  check_source('LOGGER_BUFFER','PACKAGE','START_CAPTURE');
+  check_source('LOGGER_BUFFER','PACKAGE BODY','START_CAPTURE');
   check_source('LOGGER_CONFIGURE','PROCEDURE','BIU_LOGGER_PREFS');
   check_source('VALIDATE_LOGGER','PROCEDURE','LOGGER_CONFIGURE');
   for v in (select view_name,text_vc from user_views
@@ -248,7 +254,8 @@ begin
   end loop;
   check_trigger('BIU_LOGGER_PREFS',c_prefs);
   check_trigger('BIU_LOGGER_APEX_ITEMS',c_items);
-  for t in (select table_name from user_tables where table_name in (c_logs,c_prefs,c_clients,c_items)) loop
+  check_trigger('AIUD_LOGGER_SCOPE_LEVELS',c_scopes);
+  for t in (select table_name from user_tables where table_name in (c_logs,c_prefs,c_clients,c_items,c_scopes)) loop
     if not present(t.table_name) then reject('unexpected table ' || t.table_name); end if;
   end loop;
   -- Reserve constraint names even when the intended table is still absent.
@@ -257,7 +264,9 @@ begin
     or (constraint_name in ('LOGGER_LOGS_APX_ITMS_PK','LOGGER_LOGS_APX_ITMS_FK') and table_name <> c_items)
     or (constraint_name in ('LOGGER_PREFS_PK','LOGGER_PREFS_CK1','LOGGER_PREFS_CK2') and table_name <> c_prefs)
     or (constraint_name in ('LOGGER_PREFS_BY_CLIENT_ID_PK','LOGGER_PREFS_BY_CLIENT_ID_CK1',
-        'LOGGER_PREFS_BY_CLIENT_ID_CK2','LOGGER_PREFS_BY_CLIENT_ID_CK3') and table_name <> c_clients)) loop
+        'LOGGER_PREFS_BY_CLIENT_ID_CK2','LOGGER_PREFS_BY_CLIENT_ID_CK3') and table_name <> c_clients)
+    or (constraint_name in ('LOGGER_SCOPE_LEVELS_PK','LOGGER_SCOPE_LEVELS_CK1','LOGGER_SCOPE_LEVELS_CK2')
+        and table_name <> c_scopes)) loop
     reject(k.constraint_name || ' belongs to ' || k.table_name);
   end loop;
   if present(c_logs) then
@@ -316,6 +325,8 @@ begin
     check_column(c_prefs,'PREF_NAME','VARCHAR2',255);
     check_column(c_prefs,'PREF_VALUE','VARCHAR2',255,'N');
     check_column(c_prefs,'PREF_TYPE','VARCHAR2',30,null,true);
+    check_column(c_prefs,'SCOPE_REVISION','NUMBER',null,'N',true);
+    check_column(c_prefs,'HISTORY_SIZE','NUMBER',null,'N',true);
     check_rule(c_prefs,'LOGGER_PREFS_CK1','PREF_NAME=UPPER(PREF_NAME)');
     check_rule(c_prefs,'LOGGER_PREFS_CK2','PREF_TYPE=UPPER(PREF_TYPE)');
     if c_mode <> 'UNINSTALL' then check_preferences; end if;
@@ -333,11 +344,23 @@ begin
     check_rule(c_clients,'LOGGER_PREFS_BY_CLIENT_ID_CK2','EXPIRY_DATE>=CREATED_DATE',null,true);
     check_rule(c_clients,'LOGGER_PREFS_BY_CLIENT_ID_CK3',q'~INCLUDE_CALL_STACKIN('TRUE','FALSE')~',null,true);
   end if;
+  if present(c_scopes) then
+    check_key(c_scopes,'LOGGER_SCOPE_LEVELS_PK','SCOPE');
+    check_column(c_scopes,'SCOPE','VARCHAR2',1000,'N');
+    -- A wider column could hold rules that are longer than any logged scope.
+    select max(data_length) into n from user_tab_cols where table_name=c_scopes and column_name='SCOPE';
+    if n > 1000 and c_mode <> 'UNINSTALL' then reject('LOGGER_SCOPE_LEVELS.SCOPE exceeds 1000 bytes'); end if;
+    check_column(c_scopes,'LOGGER_LEVEL','VARCHAR2',20,'N');
+    check_column(c_scopes,'EXPIRES_UTC','DATE',null,'Y');
+    check_rule(c_scopes,'LOGGER_SCOPE_LEVELS_CK1',
+      q'~LOGGER_LEVELIN('OFF','PERMANENT','ERROR','WARNING','INFORMATION','DEBUG','TIMING')~',null,true);
+    check_rule(c_scopes,'LOGGER_SCOPE_LEVELS_CK2','SCOPE=LOWER(SCOPE)',null,true);
+  end if;
   if c_mode <> 'UNINSTALL' then check_extra_columns; end if;
   if c_mode = 'UNINSTALL' then
     for fk in (select f.owner,f.constraint_name from all_constraints f join user_constraints k
       on f.r_owner=user and f.r_constraint_name=k.constraint_name
-      where f.constraint_type='R' and k.table_name in (c_logs,c_items,c_prefs,c_clients)
+      where f.constraint_type='R' and k.table_name in (c_logs,c_items,c_prefs,c_clients,c_scopes)
         -- The script drops this table first, so its own keys cannot interfere.
         and not (f.owner=user and f.table_name=c_items)) loop
       reject('dependent foreign key ' || fk.owner || '.' || fk.constraint_name);

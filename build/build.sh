@@ -339,6 +339,7 @@ append_source ../source/install/migrate_legacy_grants.sql "$INSTALL"
 append_source ../source/tables/logger_prefs.sql "$INSTALL" "$NO_OP"
 append_source ../source/tables/logger_logs_apex_items.sql "$INSTALL" "$NO_OP"
 append_source ../source/tables/logger_prefs_by_client_id.sql "$INSTALL" "$NO_OP"
+append_source ../source/tables/logger_scope_levels.sql "$INSTALL" "$NO_OP"
 
 # Establish table identity before creating sequences, even on a partial run.
 append_source ../source/sequences/logger_logs_seq.sql "$INSTALL"
@@ -356,11 +357,14 @@ append_package_dependents() {
     append_source ../source/views/logger_logs_terse.sql "$1"
 }
 
-#PACKAGES (install only)
+#PACKAGES (install only). LOGGER calls LOGGER_BUFFER. The no-op body does not.
+append_source ../source/packages/logger_buffer.pks "$INSTALL"
+append_source ../source/packages/logger_buffer.pkb "$INSTALL"
 append_source ../source/packages/logger.pks "$INSTALL"
 append_source ../source/packages/logger.pkb "$INSTALL"
 
 append_package_dependents "$INSTALL"
+append_source ../source/triggers/aiud_logger_scope_levels.sql "$INSTALL"
 
 #PROCEDURES (install only)
 append_source ../source/procedures/logger_configure.sql "$INSTALL"
@@ -543,6 +547,8 @@ cp -r ../source/scripts "$RELEASE_FOLDER"
 #Copy main package files for developers to review
 cp -f ../source/packages/logger.pks "$RELEASE_FOLDER"
 cp -f ../source/packages/logger.pkb "$RELEASE_FOLDER"
+cp -f ../source/packages/logger_buffer.pks "$RELEASE_FOLDER"
+cp -f ../source/packages/logger_buffer.pkb "$RELEASE_FOLDER"
 
 # Keep relative documentation links usable offline. Ship the test guide
 # only, never the source fixture, credentials or integration runners.

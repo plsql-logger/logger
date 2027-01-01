@@ -93,12 +93,16 @@ begin
 end;
 /
 alter table logger_logs drop (guard_virtual,guard_identity,guard_optional,guard_empty,guard_required);"
-for table in logger_logs_apex_items logger_prefs logger_prefs_by_client_id; do
+for table in logger_logs_apex_items logger_prefs logger_prefs_by_client_id logger_scope_levels; do
   check "${table^^}.GUARD_REQUIRED is an extra NOT NULL column" "alter table $table add guard_required number default 1 not null;
 alter table $table modify guard_required default null;
 exec validate_logger"
   check ok "alter table $table drop column guard_required;"
 done
+check 'LOGGER_SCOPE_LEVELS.SCOPE exceeds 1000 bytes' "alter table logger_scope_levels modify (scope varchar2(1000 char));
+exec validate_logger"
+check ok "alter table logger_scope_levels modify (scope varchar2(1000 byte));
+exec validate_logger"
 echo 'Extra column checks passed'
 
 for bad in -0,01 0 abc; do
@@ -171,6 +175,51 @@ end;
 $verify_prefs"
 echo 'Regular to no-op to regular with legacy preferences passed'
 check 'BIU_LOGGER_PREFS on LOGGER_PREFS is DISABLED' "alter trigger biu_logger_prefs disable;
+exec validate_logger"
+# In reverse order of the checks, so that each one is reached.
+check 'BIU_LOGGER_APEX_ITEMS on LOGGER_LOGS_APEX_ITEMS is DISABLED' "alter trigger biu_logger_prefs enable;
+alter trigger biu_logger_apex_items disable;
+exec validate_logger"
+check 'AIUD_LOGGER_SCOPE_LEVELS on LOGGER_SCOPE_LEVELS is DISABLED' "alter trigger biu_logger_apex_items enable;
+alter trigger aiud_logger_scope_levels disable;
+insert into logger_scope_levels(scope,logger_level) values ('guard.unnoticed','DEBUG');
+commit;
+exec validate_logger"
+# Validation also picks up rules that were written past the trigger.
+check ok "exec logger.set_level('ERROR')
+alter trigger aiud_logger_scope_levels enable;
+exec validate_logger
+begin
+  if not logger.ok_to_log('DEBUG','guard.unnoticed') then
+    raise_application_error(-20100,'Rule not in effect after validation');
+  end if;
+end;
+/
+truncate table logger_scope_levels;
+exec validate_logger
+begin
+  if logger.ok_to_log('DEBUG','guard.unnoticed') then
+    raise_application_error(-20100,'Truncated rule in effect after validation');
+  end if;
+end;
+/
+exec logger.set_level('DEBUG')"
+check 'objects still invalid after recompilation: TRIGGER AIUD_LOGGER_SCOPE_LEVELS' "create or replace trigger aiud_logger_scope_levels
+  after insert or update or delete on logger_scope_levels
+begin
+  guard_no_such_procedure;
+end;
+/
+exec validate_logger"
+check 'missing trigger AIUD_LOGGER_SCOPE_LEVELS on LOGGER_SCOPE_LEVELS' "drop trigger aiud_logger_scope_levels;
+exec validate_logger"
+check 'missing trigger BIU_LOGGER_APEX_ITEMS on LOGGER_LOGS_APEX_ITEMS' "drop trigger biu_logger_apex_items;
+exec validate_logger"
+check 'missing trigger BIU_LOGGER_PREFS on LOGGER_PREFS' "drop trigger biu_logger_prefs;
+exec validate_logger"
+# Missing triggers never block the repair, a no-op installation or removal.
+check ok "@logger_no_op.sql"
+check ok "@logger_install.sql
 exec validate_logger"
 check 'Missing preference LOGGER.LOGGER_DEBUG' "alter trigger biu_logger_prefs enable;
 delete from logger_prefs where pref_type='LOGGER' and pref_name='LOGGER_DEBUG';
@@ -433,5 +482,6 @@ check 'unexpected Scheduler action' '@uninstall_logger.sql'
 check 'external dependencies' "exec dbms_scheduler.set_attribute('LOGGER_PURGE_JOB','job_action','begin logger.purge; end;')
 @uninstall_logger.sql"
 check ok "drop procedure guard_seq;
+drop trigger aiud_logger_scope_levels;
 @uninstall_logger.sql"
 echo 'Tolerated customizations passed'

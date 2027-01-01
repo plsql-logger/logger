@@ -296,14 +296,16 @@ done
 unzip -p product.zip logger_install.sql >installer.sql
 # Inspect both assembled scripts. Count embedded dynamic package DDL too.
 for script in logger_install.sql logger_no_op.sql; do
-  unzip -p product.zip "$script" | awk '
-    /create or replace package logger/ { specs++; spec = NR }
+  unzip -p product.zip "$script" | awk -v noop="$([[ $script == logger_no_op.sql ]] && echo 1)" '
+    /create or replace package logger$/ { specs++; spec = NR }
+    /create or replace package logger_buffer$/ { buffer = NR }
     /package body logger$/ { bodies++; body = NR }
     /create or replace trigger biu_logger_prefs/ { prefs = NR }
     /create or replace trigger biu_logger_apex_items/ { apex = NR }
     /create or replace view logger_logs_terse/ { terse = NR }
     END {
       if (specs != 1 || bodies != 1 || spec >= body ||
+          (noop ? buffer : !buffer || buffer >= body) ||
           prefs <= body || apex <= body || terse <= body) exit 1
     }
   ' || { echo "Invalid package dependency order in $script"; exit 1; }
@@ -335,6 +337,11 @@ grep -Fq '/sql/logger/test_cleanup.sql' "$TRACE"
 grep -Fq '/sql/logger/test_status.sql' "$TRACE"
 grep -Fq '/sql/logger/test_required_prefs.sql' "$TRACE"
 grep -Fq '/sql/logger/test_failure_isolation.sql' "$TRACE"
+grep -Fq '/sql/logger/test_buffer.sql' "$TRACE"
+grep -Fq '/sql/logger/test_buffer_failure.sql' "$TRACE"
+grep -Fq '/sql/logger/test_error_history.sql' "$TRACE"
+grep -Fq '/sql/logger/test_buffer_sequence.sql' "$TRACE"
+grep -Fq '/sql/logger/test_scope_levels.sql' "$TRACE"
 grep -Fq '/logger_runtime_test.sql' "$TRACE"
 grep -Fq '/logger_noop_test.sql' "$TRACE"
 grep -Fq '/logger_debug_test.sql' "$TRACE"

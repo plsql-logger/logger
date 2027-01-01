@@ -22,6 +22,11 @@ begin
   verify(logger.get_pref('LEVEL') = 'ERROR' and not logger.ok_to_log(logger.g_debug),
          'Client override lost');
   dbms_session.clear_identifier;
+  verify(logger.ok_to_log('ERROR','dp.loud') and not logger.ok_to_log('ERROR','dp.quiet'), 'Scope rule lost');
+  logger.log('suppressed', 'dp.history');
+  logger.log_error('error', 'dp.history');
+  select count(*) into n from logger_logs where scope = 'dp.history' and text = 'suppressed';
+  verify(n = 1 and logger.get_pref('ERROR_HISTORY') = '5', 'Error history setting lost');
   select count(*) into n from user_dependencies where referenced_owner = '&1';
   verify(n = 0, 'Dependency on source schema');
   select count(*) into n from user_source where regexp_like(upper(text), '(^|[^A-Z0-9_$#])"?&1"?[[:space:]]*[.]');

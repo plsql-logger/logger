@@ -577,7 +577,7 @@ you never execute a stale file. Shell redirection truncates files before
 the generator starts.
 
 Generate and review the scripts in a new directory. Run each once.
-The writer checks its privileges and three exception handlers. The reader
+The writer checks its privileges and four exception handlers. The reader
 checks the recorded codes and scopes, including both allowed messages and
 the absence of the denied messages.
 

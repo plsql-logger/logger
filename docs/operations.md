@@ -24,8 +24,8 @@ exec logger.set_level(logger.g_debug);
 
 ### Disable
 
-Set OFF to suppress normal logging at the global level. Client overrides and
-direct inserts can still produce entries.
+Set OFF to suppress normal logging at the global level. Client overrides, scope
+rules and direct inserts can still produce entries.
 
 ```sql
 exec logger.set_level(logger.g_off);
@@ -41,6 +41,64 @@ exec logger.set_level(logger.g_error);
 
 An override changes the level for one client identifier. See
 [Set logging level](logger-api.md#set-logging-level) for details and examples.
+
+### Levels per scope
+
+A scope rule changes the level of one module in all sessions without an active
+client override. See [SET_SCOPE_LEVEL](logger-api.md#set_scope_level).
+
+```sql
+exec logger.set_scope_level('orders', 'DEBUG', 2)
+exec logger.unset_scope_level('orders')
+```
+
+`logger.status` lists the active rules. Running sessions follow a change with
+their next call, also after direct DML on LOGGER_SCOPE_LEVELS. Prefer the API, because
+it checks the values. Uncommitted direct DML also blocks `set_level` until it ends.
+
+TRUNCATE, FLASHBACK TABLE and DML while the trigger is disabled do not announce
+the change. Sessions then keep their previous rules. Run [`validate_logger`](#revalidating-an-installation) or
+set any rule to put the table contents into effect.
+
+Median time of a suppressed call with a scope and without a client identifier on
+Oracle Database 19.33, in microseconds. Standard Edition 2 has no result cache, so each
+call reads the global level from its table.
+
+| | Enterprise Edition | Standard Edition 2 |
+| :--- | ---: | ---: |
+| Logger 27.1.0 | 2.7 | 12.9 |
+| No rules | 2.8 | 13.4 |
+| Eight rules, no match | 5.9 | 17.1 |
+| Eight rules, match | 8.3 | 19.9 |
+
+A change of a rule took about 0.8 ms. Each running session then reloads the rules once.
+
+### Error history
+
+See which steps led to an error while the level stays at ERROR. The setting applies to
+all sessions.
+
+```sql
+exec logger.set_pref('LOGGER', 'ERROR_HISTORY', '100')
+```
+
+Each error can then add up to this many rows. Median time of a suppressed call with
+a scope, in microseconds:
+
+| | Enterprise Edition 23.26.4 | Standard Edition 2 19.33 |
+| :--- | ---: | ---: |
+| History off | 3.8 | 13.8 |
+| History on, short text | 13.6 | 24.4 |
+| History on, text and parameters at their limits | 24.6 | 37.6 |
+
+An error alone took about 0.2 ms, with 100 rows 6 to 12 ms and with 1000 rows 65 to 140 ms.
+Under sustained writes with entries at their limits, single errors with 1000 rows took up to
+27 seconds, because the database waited for log file switches and other I/O. Ordinary errors with the
+same number of rows also waited for seconds.
+
+We recommend 100. Use up to 500 for long processes whose cause lies further back, and more only
+for a limited time. See [automatic error history](logger-api.md#automatic-error-history) for
+the query and connection pools, and [memory](#memory-for-log-histories) before you choose a size.
 
 ### Status
 
@@ -75,6 +133,7 @@ and restrict table privileges accordingly.
 | `LEVEL` | The current schema-wide Logger level. Use `logger.set_level` to change. |
 | `LOGGER_DEBUG` | Enable internal debug output (default `FALSE`). Commit the change, then run `logger_configure` as the owner to recompile Logger. See [recompilation precautions](#revalidating-an-installation). |
 | `LOGGER_VERSION` | Current version of Logger. Read-only. |
+| `ERROR_HISTORY` | Number of suppressed calls per session to write with the next error, 0 to 1000. Default: `0`, off. See [automatic error history](logger-api.md#automatic-error-history). |
 | `PREF_BY_CLIENT_ID_EXPIRE_HOURS` | Default duration (in hours) for client-specific logging levels. Stored as a positive integer. Default: `12`. |
 | `PLUGIN_FN_ERROR` | Procedure called after `logger.log_error` successfully writes the log row. Set to `NONE` to disable. See [accepted names and compile flags](plugins.md#configuration). |
 | `PROTECT_ADMIN_PROCS` | Defaults to TRUE. Only the owner may change global settings or purge logs. Client overrides stay open to all package consumers. FALSE delegates administration to all package consumers except for plugin selection, which always requires the owner. |
@@ -91,8 +150,8 @@ setting independently of the caller's transaction. A pending change visible
 to the writer through `get_pref` takes effect for administration only at commit.
 
 **If any application sharing this installation uses SERIALIZABLE**, a cached
-level or preference can remain stale after a concurrent change, even for
-other sessions using READ COMMITTED. We observed this with the PL/SQL function
+level, scope rule or preference can remain stale after a concurrent change, even
+for other sessions using READ COMMITTED. We observed this with the PL/SQL function
 result cache on Enterprise Edition 19.33 and 23.26.4 and Free 23.26.3.
 The committed table value was correct. This affects cached reads, including
 custom preferences. The administrative checks above bypass this cache.
@@ -206,6 +265,28 @@ bug, not yet confirmed by Oracle, and Logger has no workaround for it.
 - Handle ORA-04031 in the client. Many affected sessions remained usable.
 - Install [current release updates](requirements.md#database-compatibility).
 
+### Memory for log histories
+
+`ERROR_HISTORY` and `begin_buffer` keep entries in the PGA of a dedicated server process. You control the
+memory with the number of entries. Measured per session on Enterprise Edition 23.26.4
+and Standard Edition 2 19.33, rounded:
+
+| Entries | Short text | 120 bytes of text, two parameters | All fields at their limits |
+| ---: | ---: | ---: | ---: |
+| 64 | 42 KB | 53 KB | 223 KB |
+| 100 | 65 KB | 82 KB | 349 KB |
+| 500 | 248 KB | 333 KB | 1.6 MB |
+| 1000 | 492 KB | 666 KB | 3.3 MB |
+
+Multiply by the number of sessions that log. By calculation, 500 sessions with 100
+typical entries need about 40 MB, and with 1000 entries at their limits about 1.6 GB. Oracle
+allocates in larger steps, so the process memory can grow by somewhat more.
+
+Memory stays constant once the history is full. After an error or a reset the session
+reuses it, but the process does not necessarily return it to the operating system.
+`buffer_snapshot` also creates a temporary CLOB. With 1000 entries at their limits, our ASCII
+test produced about 2.9 million characters. Indentation makes snapshots of multiline messages longer.
+
 ## Storage of large values
 
 `LOGGER_LOGS.EXTRA` and `LOGGER_LOGS_APEX_ITEMS.ITEM_VALUE` are CLOBs. Small
@@ -245,7 +326,8 @@ Recompiling Logger can discard state in sessions that already used it
 
 `exec validate_logger` checks schema and index compatibility, runs
 `logger_configure` to derive compile flags for the current database,
-recompiles dependent objects and reports invalid Logger objects.
+recompiles dependent objects and reports invalid Logger objects as well as
+missing or disabled triggers. A regular reinstall restores a missing trigger.
 From 27.1.1, objects that remain invalid after recompilation cause an error
 that names them. Use `whenever sqlerror exit failure` in SQL*Plus deployment
 scripts so the process reports failure to automation.

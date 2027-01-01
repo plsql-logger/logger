@@ -2,6 +2,18 @@
 
 # Changelog
 
+## Unreleased
+
+- Added a [log buffer](docs/logger-api.md#log-buffer) that keeps recent calls
+  of a session in memory, even below the active level. An error handler can
+  store this history with the error. Based on an idea by Patrick Barel.
+- Added an optional [error history](docs/logger-api.md#automatic-error-history) for all
+  sessions. An error then also stores the suppressed calls before it as rows, without any
+  change to the application. Based on an idea by Patrick Barel.
+- Added [levels per scope](docs/logger-api.md#set_scope_level) for all sessions,
+  with an expiry. Based on an idea by Patrick Barel and Milco Numan.
+- `validate_logger` now also fails for missing or disabled Logger triggers.
+
 ## 27.1.1
 
 [Upgrade directly](docs/upgrade.md#supported-upgrade-paths) from PL/SQL Logger
