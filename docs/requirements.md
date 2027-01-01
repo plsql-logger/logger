@@ -249,27 +249,28 @@ respective lines. These targets do not certify every intermediate RU.
 Optional integrations such as APEX and native SQL BOOLEAN depend on the
 features available in the target database.
 
-**Test evidence for 27.1.0.** The [compatibility matrix](adr/history.md#upgrade-and-application-compatibility-evidence)
-ran on the source tree tagged `v27.1.0`. We also downloaded the release ZIP
-from the GitHub draft and verified that every extracted file matched the
-local reference build. We ran the 3.1.1 compatibility checks and Data Pump
-tests on both Enterprise Edition versions using that ZIP. The published
-ZIP was byte-for-byte identical to the one we tested.
+**Test evidence for 27.1.1.** One ZIP built from the release source passed the
+[compatibility matrix](adr/history.md#upgrade-and-application-compatibility-evidence)
+in all six environments. Each run covered a direct upgrade from 3.1.1 and a
+restricted fresh installation.
 
-Separate Enterprise Edition PDBs passed the
-build, direct 3.1.1 upgrade and restricted fresh installation. Each PDB reported a successful SQL patch application for its RU.
+| Full version | Edition | Compatible setting | RU patch | Client |
+|---|---|---|---|---|
+| `19.33.0.0.0` | Enterprise Edition | `19.0.0` | 39915792 | SQL*Plus 19.33 |
+| `19.33.0.0.0` | Standard Edition 2 | `19.0.0` | 39915792 | SQL*Plus 19.33 |
+| `23.26.4.0.0` | Enterprise Edition | `23.6.0` | 40007731 | SQL*Plus 23.26.4 |
+| `23.26.4.0.0` | Standard Edition 2 | `23.6.0` | 40007731 | SQL*Plus 23.26.4 |
+| `23.26.3.0.0` | Free | `23.6.0` | as delivered | SQLcl 26.3.2 |
+| `23.26.3.3.0` | Autonomous Database Free, APEX 26.1.5 | `23.5.0` | as delivered | SQLcl 26.3.2 |
 
-| Full version | Compatible setting | RU patch | Client |
-|---|---|---|---|
-| `19.33.0.0.0` | `19.0.0` | 39915792 | SQL*Plus 19.33 |
-| `23.26.4.0.0` | `23.6.0` | 40007731 | SQL*Plus 23.26.4 |
+Both Enterprise Edition and both Standard Edition 2 databases also passed the
+direct upgrade from the published 27.1.0 ZIP, the 3.1.1 compatibility checks,
+the installer safeguards and a Data Pump export and import into a differently
+named schema. Checks for partitioned log tables and fine-grained auditing ran
+on Enterprise Edition only. Standard Edition 2 lacks these features.
 
-Upgrade and fresh installation also passed with SQLcl on Oracle Database Free
-and Autonomous Database Free with APEX.
-
-A Data Pump export and import into a differently named schema
-passed on both Enterprise Edition releases. The item filter and failure
-isolation passed in a live APEX session on ADB Free.
+The item filter and failure isolation passed in a live APEX session on ADB Free
+with 27.1.0. Version 27.1.1 does not change this code.
 Report the exact RU and COMPATIBLE alongside failures.
 
 **19c source review.** The core uses dictionary checks and ordinary DDL.

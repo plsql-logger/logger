@@ -1820,6 +1820,10 @@ Data Pump on both Enterprise Edition versions. The
 The test script creates its own application. Snapshots also work when the
 Logger owner belongs to no workspace.
 
+For 27.1.1 the matrix passed all 468 steps in six environments. Standard
+Edition 2 on 19.33 and 23.26.4 joined the previous four. The
+[requirements](../requirements.md#database-compatibility) list versions and scope.
+
 ## Documentation and maintenance
 
 The public guides describe the behavior an operator or developer can
