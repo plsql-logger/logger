@@ -88,7 +88,9 @@ point to the tested tree.
 Push the matching version tag (for example `v27.1.0`) only after making
 the repository public. In `plsql-logger/logger`, the tag workflow tests
 the expanded build on Oracle Free and compares it with its ZIP. A separate
-job attaches that ZIP and its SHA-256 file to a draft. Manual runs never
+job attaches that ZIP and its SHA-256 file to a draft. `build/release-notes.sh`
+fills the draft with the changelog entry of this version and links to the tag.
+Shorten and edit this text before publishing. Manual runs never
 create drafts. If a draft or release already exists, the job stops.
 Inspect incomplete drafts before retrying.
 
