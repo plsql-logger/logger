@@ -187,6 +187,13 @@ check ok "drop index logger_logs_idx1;
 create index logger_logs_idx1 on logger_logs(time_stamp,logger_level,upper(scope));
 @logger_install.sql
 exec validate_logger;"
+check 'objects still invalid after recompilation: TRIGGER BIU_LOGGER_APEX_ITEMS' "create or replace trigger biu_logger_apex_items
+  before insert or update on logger_logs_apex_items for each row
+begin
+  guard_no_such_procedure;
+end;
+/
+exec validate_logger"
 check ok "alter table logger_logs add refxid number;
 drop index logger_logs_ref_id_idx;
 create index guard_refxid on logger_logs(refxid,scope);

@@ -14,21 +14,31 @@ is
   -- or the data dictionary, so this procedure can never be invalidated by the
   -- validation it performs.
   l_invalid varchar2(4000);
+
+  -- Oracle raises ORA-24344 if an object stays invalid. SQL*Plus shows it only
+  -- as a warning, so continue and let the check below name the objects.
+  procedure recompile(p_sql in varchar2) is
+    e_compilation_error exception;
+    pragma exception_init(e_compilation_error, -24344);
+  begin
+    execute immediate p_sql;
+  exception when e_compilation_error then
+    null;
+  end recompile;
 begin
   @LOGGER_VALIDATION_BLOCKS@
   -- Derive target flags and recompile the package and preference trigger.
-  execute immediate 'begin logger_configure; end;';
+  recompile('begin logger_configure; end;');
 
   -- Recompile the remaining dependents the package recompilation invalidated.
   -- The logger package itself is not touched here: a plain alter compile
   -- would replace the carefully derived PLSQL_CCFLAGS with session defaults.
-  execute immediate q'!alter trigger biu_logger_apex_items compile plsql_ccflags='' reuse settings!';
-  execute immediate 'alter view logger_logs_terse compile';
-  execute immediate 'alter view logger_logs_5_min compile';
-  execute immediate 'alter view logger_logs_60_min compile';
+  recompile(q'!alter trigger biu_logger_apex_items compile plsql_ccflags='' reuse settings!');
+  recompile('alter view logger_logs_terse compile');
+  recompile('alter view logger_logs_5_min compile');
+  recompile('alter view logger_logs_60_min compile');
 
-  -- alter ... compile is DDL and succeeds even when the object stays broken;
-  -- verify explicitly so a clean return guarantees a valid installation.
+  -- A clean return guarantees a valid installation.
   select listagg(object_type || ' ' || object_name, ', ') within group (order by object_name)
   into l_invalid
   from user_objects

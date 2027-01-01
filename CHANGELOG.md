@@ -10,6 +10,8 @@
   on GitHub and documented how to report suspected vulnerabilities.
 - Administrative calls now check the committed `PROTECT_ADMIN_PROCS` value
   instead of a cached one.
+- `validate_logger` now raises an error that names objects that stay invalid.
+  SQL*Plus previously showed only a warning in some cases.
 
 ## 27.1.0
 
