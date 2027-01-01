@@ -2,16 +2,44 @@
 
 # Changelog
 
-## Unreleased
+## 27.1.1
+
+[Upgrade directly](docs/upgrade.md#supported-upgrade-paths) from PL/SQL Logger
+27.1.0 or OraOpenSource Logger 3.1.1. If you are upgrading from 3.1.1, also
+review the [27.1.0 upgrade considerations](#upgrade-considerations).
+
+### Administrative access
+
+In both PL/SQL Logger 27.1.0 and OraOpenSource Logger 3.1.1, users with
+package `EXECUTE` could retain administrative access after the owner
+restored `PROTECT_ADMIN_PROCS` to `TRUE`. With the PL/SQL function result
+cache enabled, a concurrent `SERIALIZABLE` transaction could leave the
+previous value in the shared cache. Other sessions could then change
+global settings or purge logs. Installations that always kept the default
+protection enabled were unaffected.
+
+Administrative checks and `logger.status` now read the committed protection
+setting independently of the caller's transaction. Commit changes to this
+setting for them to take effect. Ordinary preference and log level reads
+still use the cache. See [preference visibility](docs/operations.md#preference-visibility).
+
+### Installation and validation
+
+- `validate_logger` now raises an error naming Logger objects that remain
+  invalid after recompilation. Previously, SQL*Plus could report only a
+  warning and leave deployment scripts with a successful exit status.
+
+### Operations and testing
 
 - Added a [production checklist](docs/installation.md#production-checklist)
   covering storage, log levels, retention and scheduled maintenance.
 - Enabled [private vulnerability reporting](https://github.com/plsql-logger/logger/security)
   on GitHub and documented how to report suspected vulnerabilities.
-- Administrative calls now check the committed `PROTECT_ADMIN_PROCS` value
-  instead of a cached one. `logger.status` shows the same value.
-- `validate_logger` now raises an error that names objects that stay invalid.
-  SQL*Plus previously showed only a warning in some cases.
+- Added optional Make targets for builds and tests. The scripts still work
+  directly without Make.
+- Added [direct upgrade tests](tests/README.md#release-checks-on-an-existing-database)
+  for published release ZIPs. Test logs now identify database and client
+  versions. Tests skip checks for unavailable features on Standard Edition 2.
 
 ## 27.1.0
 

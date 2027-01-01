@@ -4,7 +4,7 @@
 It writes in an autonomous transaction, so a rollback in your application
 leaves successfully stored log entries available for investigation.
 
-[Install](docs/installation.md) · [Upgrade from 3.1.1](docs/upgrade.md) · [API reference](docs/logger-api.md) · [Operations](docs/operations.md) · [Documentation](docs/README.md)
+[Install](docs/installation.md) · [Upgrade](docs/upgrade.md) · [API reference](docs/logger-api.md) · [Operations](docs/operations.md) · [Documentation](docs/README.md)
 
 ## See what survives a rollback
 
@@ -37,7 +37,7 @@ when the caller needs to handle it.
 
 ## Get started
 
-Download `logger_27.1.0.zip` from [GitHub Releases](https://github.com/plsql-logger/logger/releases)
+Download `logger_27.1.1.zip` from [GitHub Releases](https://github.com/plsql-logger/logger/releases)
 and unpack it. The source archives do not include the assembled installers.
 See the [changelog](CHANGELOG.md) for release details.
 
@@ -47,6 +47,11 @@ From the unpacked release directory, connect as the schema owner and run
 `@logger_install.sql`. A fresh installation starts at `DEBUG`.
 Applications can write with package `EXECUTE` alone.
 [Reading the logs](docs/operations.md#read-the-logs) requires separate access.
+
+**Updating from 27.1.0?** [Upgrade in place](docs/upgrade.md#updating-from-2710)
+without converting logs. If you have ever disabled `PROTECT_ADMIN_PROCS`,
+review the [administrative access fix](CHANGELOG.md#administrative-access)
+before your next maintenance window.
 
 **Coming from OraOpenSource Logger 3.1.1?** Check any alerts that parse
 `TEXT` for Oracle errors. The fork stores the message, error number and
