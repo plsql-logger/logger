@@ -176,6 +176,13 @@ session, and APEX requests share a pool of them. Set them in every request, for
 example in the application's Initialization PL/SQL Code after
 `logger.reset_session`, not once after login.
 
+The [automatic error history](logger-api.md#automatic-error-history) covers page requests
+without changes to the application, including errors that reach an error handling function.
+In tests with APEX 26.1 and ORDS every request started with new package state, so no
+error showed calls of another request. A job or script that opens several APEX sessions
+with `apex_session.create_session` keeps its package state. Call `logger.reset_session`
+before each one.
+
 ## Read the logs
 
 Reading needs [separate access](installation.md#restrict-access-grants--synonyms).
