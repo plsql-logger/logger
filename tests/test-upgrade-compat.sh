@@ -10,7 +10,14 @@ SQL_CLI=$(oracle_sql_cmd)
 cd "${1:?Pass the unpacked Logger build directory}"
 shift
 for file in logger_install.sql uninstall_logger.sql scripts/migrate_logger_logs_utc.sql; do test -s "$file"; done
-(( $# )) || set -- plain interval subpartition local_pk no_fk
+if (( $# == 0 )); then
+  set -- plain
+  if has_partitioning "$UPGRADE_CONNECT"; then
+    set -- plain interval subpartition local_pk no_fk
+  else
+    echo 'Skipped: partitioned log tables, not available in this edition'
+  fi
+fi
 tmp=$(mktemp -d)
 locker=
 finish() {

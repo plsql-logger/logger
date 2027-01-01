@@ -551,6 +551,7 @@ else
   OWNER_CONN="$(build_user_connect "$PERF_CURRENT_USER" "$PERF_CURRENT_PWD" "$LOCATOR")"
 fi
 
+log_test_versions "${SCHEMA_CONNECT:-$EFFECTIVE_ADMIN_CONNECT}"
 if [[ -z $PREPARED ]]; then
   _t=$(date +%s); run_build; time_phase "current build" "$_t"
   sha256sum "$CURRENT_ARTIFACT_ZIP"

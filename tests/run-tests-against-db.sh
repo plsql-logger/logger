@@ -1135,6 +1135,7 @@ TEST_START_TS=$(date +%s)
 timing_event "$PREFIX/$SCENARIO runner started"
 log "plsql-logger DB test — version $VERSION — $(date)"
 if [[ -n "$MANIFEST" ]]; then log "Manifest: $MANIFEST"; fi
+if (( ! ARTIFACT_ONLY )); then log_test_versions "${SCHEMA_CONNECT:-$ADMIN_CONN}"; fi
 hr
 
 _t=$(date +%s)

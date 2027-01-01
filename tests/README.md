@@ -14,6 +14,12 @@ On shared hosts use a wallet alias, or set `LOGGER_CONNECT` or
 `LOGGER_ADMIN_CONNECT` instead of `--connect` or `--admin-connect`. The scripts
 themselves send every login to the SQL client on standard input.
 
+Each database scenario and performance run logs the selected SQL client and its
+version, database `VERSION_FULL`, `COMPATIBLE` and the APEX version. `unknown`
+means that the information was unavailable to the test connection. `not detected`
+means that provisioning found no valid APEX component. These checks require
+no additional grants.
+
 ## Make shortcuts
 
 From the repository root, run `make` or `make help` to list the commands.

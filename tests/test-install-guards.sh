@@ -248,6 +248,7 @@ end;
 /
 @uninstall_logger.sql"
 
+if has_partitioning "$GUARD_CONNECT"; then
 # Owners who retire partitions had to remove the foreign key under 3.1.1 too.
 check ok "@logger_install.sql
 drop index logger_logs_ref_id_idx;
@@ -279,6 +280,9 @@ check 'invalid LOGGER_LOGS_APX_ITMS_FK' "alter table logger_logs_apex_items add 
 check ok "alter table logger_logs_apex_items drop constraint logger_logs_apx_itms_fk;
 @uninstall_logger.sql"
 echo 'Partitioned log table checks passed'
+else
+  echo 'Skipped: partitioned log tables, not available in this edition'
+fi
 
 # 3.1.1 treated these values as FALSE, 27.1.0 would treat them as TRUE.
 check 'PROTECT_ADMIN_PROCS must be TRUE or FALSE, found false' "@logger_install.sql

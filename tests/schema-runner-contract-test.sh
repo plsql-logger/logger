@@ -77,6 +77,51 @@ chmod +x clients/sql clients/sqlplus
   done
 )
 
+# Only version fields may reach the run log, even if a client echoes its login.
+(
+  source tests/lib/oracle_cli.sh
+  mock_plus() {
+    if [[ $1 == -v ]]; then
+      printf 'SQL*Plus: Release 19.0.0.0.0 - Production\nVersion 19.33.0.0.0\n'
+      return
+    fi
+    cat
+    echo 'ENV VERSION_FULL=19.33.0.0.0'
+    echo 'ENV COMPATIBLE=19.0.0'
+    echo 'ENV APEX=26.1.5'
+    echo 'ENV APEX=26.1.5 private'
+  }
+  SQL_CLI=mock_plus log_test_versions 'user/private@db' >versions.log
+  grep -Fxq 'SQL client: SQL*Plus 19.33.0.0.0' versions.log
+  grep -Fxq 'Database: VERSION_FULL=19.33.0.0.0 COMPATIBLE=19.0.0 APEX=26.1.5' versions.log
+  [[ $(wc -l <versions.log) == 2 ]]
+  no_apex() {
+    if [[ $1 == -v ]]; then echo 'SQLcl: Release 26.3.2.0 Production'; return; fi
+    cat >/dev/null
+    printf 'ENV VERSION_FULL=23.26.3.0.0\nORA-00942: table or view does not exist\n'
+  }
+  APEX_PRESENT=FALSE SQL_CLI=no_apex log_test_versions /@test >versions.log
+  grep -Fxq 'Database: VERSION_FULL=23.26.3.0.0 COMPATIBLE=unknown APEX=not detected' versions.log
+  broken_client() { echo 'unexpected private diagnostics' >&2; return 1; }
+  SQL_CLI=broken_client log_test_versions 'user/private@db' >versions.log 2>&1
+  grep -Fxq 'SQL client: unknown' versions.log
+  grep -Fxq 'Database: VERSION_FULL=unknown COMPATIBLE=unknown APEX=unknown' versions.log
+  [[ $(wc -l <versions.log) == 2 ]]
+)
+
+# Only an explicit FALSE may skip partition checks.
+(
+  source tests/lib/oracle_cli.sh
+  option_client() { cat >/dev/null; echo "$option"; }
+  SQL_CLI=option_client
+  option=' FALSE  '
+  if has_partitioning /@test; then false; fi
+  option=TRUE
+  has_partitioning /@test
+  option=unknown
+  has_partitioning /@test
+)
+
 # The login travels on stdin and the client status survives.
 (
   source tests/lib/oracle_cli.sh
@@ -105,7 +150,7 @@ TEST_VERSION="$(<VERSION)"
 cat >bin/sql <<'MOCK'
 #!/usr/bin/env bash
 set -eu
-if [[ $1 == -v ]]; then echo 'SQLcl: mock'; exit; fi
+if [[ $1 == -v ]]; then echo 'SQLcl: Release 26.3.2.0 Production Build: 26.3.2.330.1443'; exit; fi
 # Credentials must arrive on stdin, never in the visible argument list.
 [[ $* == '-s /nolog' ]] || { echo "Unexpected client arguments: $*" >&2; exit 3; }
 input="$(cat)"
@@ -279,9 +324,11 @@ sha256sum product.zip >product.zip.sha256
 if PREFLIGHT_RC=1 tests/run-tests.sh --connect /@test --release-zip product.zip >occupied.log 2>&1; then false; fi
 if grep -q '/extracted/logger_install.sql' "$TRACE"; then false; fi
 tests/run-tests.sh --connect /@test --release-zip product.zip >selected.log
+grep -Fxq 'SQL client: SQLcl 26.3.2.0' selected.log
 if grep -q 'gen_no_op.sql' "$TRACE"; then false; fi
 grep -Fq '/extracted/logger_install.sql' "$TRACE"
 tests/run-tests.sh --connect /@test >suite.log
+grep -Fxq 'SQL client: SQLcl 26.3.2.0' suite.log
 grep -Fq '/extracted/logger_install.sql' "$TRACE"
 grep -Fq '/sql/logger/test_session.sql' "$TRACE"
 grep -Fq '/sql/logger/test_cleanup.sql' "$TRACE"
@@ -308,6 +355,7 @@ MANIFEST
 prepare_release product.zip "$TEST_VERSION" "$root/snapshot"
 tests/run-tests-against-db.sh --manifest "$root/test.manifest" --version "$TEST_VERSION" \
   --scenario B --prepared-artifact "$root/snapshot" >selected-admin.log
+grep -Fxq 'SQL client: SQLcl 26.3.2.0' selected-admin.log
 grep -Fq "$root/snapshot/extracted/logger_install.sql" "$TRACE"
 : >"$TRACE"
 SMOKE_VERSION="$TEST_VERSION   " tests/run-tests-against-db.sh --manifest "$root/test.manifest" \
@@ -371,6 +419,7 @@ tests/run-performance-tests.sh "${args[@]}" --release-zip product.zip --output-d
 if grep -q 'gen_no_op.sql' "$TRACE"; then false; fi
 grep -Fq '/extracted/logger_install.sql' "$TRACE"
 tests/run-performance-tests.sh "${args[@]}" --output-dir "$root/good" >perf.log
+grep -Fxq 'SQL client: SQLcl 26.3.2.0' perf.log
 grep -Fq '14 passed, 0 failed' perf.log
 if DEBUG_ROWS=0 tests/run-performance-tests.sh "${args[@]}" --output-dir "$root/bad" >bad.log; then
   echo 'Missing log rows did not fail performance checks'

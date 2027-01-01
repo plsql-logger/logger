@@ -152,7 +152,7 @@ begin
     :fga_available := 1;
   exception
     when others then
-      if sqlcode not in (-6550, -1031) then
+      if sqlcode not in (-6550, -1031, -439) then
         raise;
       end if;
   end;
@@ -638,7 +638,7 @@ begin
     end;
   else
     skip_test('log_userenv: FGA CURRENT_SQL coverage',
-      'DBMS_FGA is not executable by this test owner');
+      'DBMS_FGA is not executable by this test owner or not part of this edition');
   end if;
 
   -- =========================================================================
