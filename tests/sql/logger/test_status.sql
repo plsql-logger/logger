@@ -6,6 +6,7 @@ declare
   c_encoded constant varchar2(128) := 'client&lt;test&gt;&amp;&quot;&#39;';
   l_names owa.vc_arr;
   l_values owa.vc_arr;
+  l_protect varchar2(255);
 
   procedure check_output(p_format varchar2, p_http boolean, p_html boolean, p_expected varchar2 default null) is
     l_lines htp.htbuf_arr;
@@ -54,6 +55,11 @@ begin
   delete from logger_prefs where pref_type='LOGGER' and pref_name in ('LEVEL','PREF_BY_CLIENT_ID_EXPIRE_HOURS');
   check_output('DBMS_OUTPUT', false, false, 'MISSING: LOGGER.LEVEL');
   check_output('DBMS_OUTPUT', false, false, 'MISSING: LOGGER.PREF_BY_CLIENT_ID_EXPIRE_HOURS');
+  rollback to before_missing_prefs;
+  -- Administrative calls check the committed value, so show that one.
+  l_protect := logger.get_pref('PROTECT_ADMIN_PROCS');
+  logger.set_pref('LOGGER','PROTECT_ADMIN_PROCS',case l_protect when 'TRUE' then 'FALSE' else 'TRUE' end);
+  check_output('DBMS_OUTPUT', false, false, 'Protect Admin Procedures : ' || l_protect);
   rollback to before_missing_prefs;
   check_output(' sql-Developer ', false, true);
   l_names(1) := 'HTTP_HOST';

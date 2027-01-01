@@ -9,7 +9,7 @@
 - Enabled [private vulnerability reporting](https://github.com/plsql-logger/logger/security)
   on GitHub and documented how to report suspected vulnerabilities.
 - Administrative calls now check the committed `PROTECT_ADMIN_PROCS` value
-  instead of a cached one.
+  instead of a cached one. `logger.status` shows the same value.
 - `validate_logger` now raises an error that names objects that stay invalid.
   SQL*Plus previously showed only a warning in some cases.
 

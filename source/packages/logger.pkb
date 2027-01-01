@@ -421,33 +421,28 @@ as
     $end
   end get_sys_context;
 
+  -- Check the committed value, not the result cache or the caller's snapshot.
+  function committed_protection return varchar2
+  is
+    pragma autonomous_transaction;
+    l_value logger_prefs.pref_value%type;
+  begin
+    select pref_value into l_value from logger_prefs
+     where pref_type = g_pref_type_logger and pref_name = gc_pref_protect_admin_procs
+       -- NLS_COMP=LINGUISTIC could match a custom type. The first conditions use the index.
+       and pref_type collate binary = g_pref_type_logger and pref_name collate binary = gc_pref_protect_admin_procs;
+    commit;
+    return l_value;
+  exception when no_data_found then
+    commit;
+    return null;
+  end committed_protection;
+
  function admin_security_check
     return boolean
   is
     l_protect_admin_procs logger_prefs.pref_value%type;
     l_return boolean default false;
-
-    $if $$no_op $then
-      -- Not needed in the no-op build.
-    $else
-      -- Check the committed value, not the result cache or the caller's snapshot.
-      function committed_protection return varchar2
-      is
-        pragma autonomous_transaction;
-        l_value logger_prefs.pref_value%type;
-      begin
-        select pref_value into l_value from logger_prefs
-         where pref_type = g_pref_type_logger and pref_name = gc_pref_protect_admin_procs
-           -- NLS_COMP=LINGUISTIC could match a custom type. The first conditions use the index.
-           and pref_type collate binary = g_pref_type_logger
-           and pref_name collate binary = gc_pref_protect_admin_procs;
-        commit;
-        return l_value;
-      exception when no_data_found then
-        commit;
-        return null;
-      end committed_protection;
-    $end
   begin
     $if $$no_op $then
       l_return := true;
@@ -2475,7 +2470,7 @@ as
       display_output('Logger Version',l_version);
       display_output('Debug Level',l_debug);
       display_output('Capture Call Stack',global_pref_cached(logger.gc_pref_include_call_stack));
-      display_output('Protect Admin Procedures',get_pref(logger.gc_pref_protect_admin_procs));
+      display_output('Protect Admin Procedures',committed_protection);
       display_output('APEX Tracing',l_apex);
       display_job('Log purge job', 'LOGGER_PURGE_JOB', 'logger.purge');
       display_job('Client expiry job', 'LOGGER_UNSET_PREFS_BY_CLIENT', 'logger.unset_client_level');
