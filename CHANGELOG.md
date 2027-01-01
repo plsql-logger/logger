@@ -8,6 +8,8 @@
   covering storage, log levels, retention and scheduled maintenance.
 - Enabled [private vulnerability reporting](https://github.com/plsql-logger/logger/security)
   on GitHub and documented how to report suspected vulnerabilities.
+- Administrative calls now check the committed `PROTECT_ADMIN_PROCS` value
+  instead of a cached one.
 
 ## 27.1.0
 

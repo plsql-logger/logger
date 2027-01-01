@@ -299,7 +299,8 @@ change database-wide result cache settings.
 
 The upgrade scenario starts with PROTECT_ADMIN_PROCS set to FALSE. It checks that
 the upgrade keeps the value and runs `tests/sql/logger/test_delegated_admin.sql`
-as a consumer before it enables the protection again.
+as a consumer. The script also enables the protection during an older
+serializable transaction and checks that Logger refuses consumer calls at once.
 
 The schema runner also switches to no-op and back in one session with
 `tests/sql/logger/test_noop_switch.sql`. It checks that the triggers protect

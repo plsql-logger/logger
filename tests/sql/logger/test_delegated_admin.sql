@@ -1,5 +1,6 @@
 -- Disposable consumer with explicit EXECUTE on the three objects below.
 -- Pass the owner name. The owner must first set PROTECT_ADMIN_PROCS to FALSE.
+-- The script finishes with PROTECT_ADMIN_PROCS set to TRUE.
 whenever sqlerror exit failure rollback
 set serveroutput on
 begin
@@ -30,5 +31,47 @@ begin
   end;
   rollback to before_admin;
   dbms_output.put_line('Delegated administration checks passed');
+end;
+/
+
+-- Enable the protection after a serializable transaction has started. Reads in
+-- that transaction can leave the former value in the result cache.
+commit;
+set transaction isolation level serializable;
+select count(*) from user_objects where rownum = 1;
+declare
+  pragma autonomous_transaction;
+begin
+  &1..logger.set_pref('LOGGER','PROTECT_ADMIN_PROCS','TRUE');
+  commit;
+end;
+/
+declare
+  l_value varchar2(255);
+
+  procedure expect_refused(p_when in varchar2) is
+  begin
+    for i in 1..2 loop
+      begin
+        if i = 1 then
+          &1..logger.set_level('DEBUG');
+        else
+          &1..logger.set_pref('LOGGER','PROTECT_ADMIN_PROCS','FALSE');
+        end if;
+        raise_application_error(-20181, 'Consumer call '||i||' allowed '||p_when);
+      exception when others then
+        if sqlcode <> -20000 or instr(sqlerrm,'not authorized') = 0 then raise; end if;
+      end;
+    end loop;
+  end expect_refused;
+begin
+  -- Oracle 23ai caches a result only after repeated calls.
+  for i in 1..3 loop
+    l_value := &1..logger.get_pref('PROTECT_ADMIN_PROCS');
+  end loop;
+  expect_refused('in the older transaction');
+  commit;
+  expect_refused('after the older transaction');
+  dbms_output.put_line('Protection checks passed');
 end;
 /

@@ -426,11 +426,33 @@ as
   is
     l_protect_admin_procs logger_prefs.pref_value%type;
     l_return boolean default false;
+
+    $if $$no_op $then
+      -- Not needed in the no-op build.
+    $else
+      -- Check the committed value, not the result cache or the caller's snapshot.
+      function committed_protection return varchar2
+      is
+        pragma autonomous_transaction;
+        l_value logger_prefs.pref_value%type;
+      begin
+        select pref_value into l_value from logger_prefs
+         where pref_type = g_pref_type_logger and pref_name = gc_pref_protect_admin_procs
+           -- NLS_COMP=LINGUISTIC could match a custom type. The first conditions use the index.
+           and pref_type collate binary = g_pref_type_logger
+           and pref_name collate binary = gc_pref_protect_admin_procs;
+        commit;
+        return l_value;
+      exception when no_data_found then
+        commit;
+        return null;
+      end committed_protection;
+    $end
   begin
     $if $$no_op $then
       l_return := true;
     $else
-      l_protect_admin_procs := get_pref(logger.gc_pref_protect_admin_procs);
+      l_protect_admin_procs := committed_protection;
       if l_protect_admin_procs is null or l_protect_admin_procs <> 'FALSE' then
         if sys_context('USERENV','CURRENT_USER') = sys_context('USERENV','SESSION_USER') then
           l_return := true;

@@ -26,7 +26,8 @@ the LOGGER.LEVEL row and converts its value to a number. A missing row
 returns the existing invalid-level sentinel. Client identity, scope filters
 and expiry comparisons stay outside this function. Client expiry is described in
 [ADR-0021](ADR-PLSQL-LOGGER-0021-bound-client-overrides.md). Read stack and plugin
-preferences through the normal preference API.
+preferences through the normal preference API. The `PROTECT_ADMIN_PROCS` check
+bypasses the cache and reads the committed row in an autonomous transaction.
 
 ## Rationale
 
