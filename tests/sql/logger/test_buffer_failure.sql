@@ -10,7 +10,7 @@ create or replace procedure test_buffer_plugin(p_rec in logger.rec_logger_log) a
   end;
 begin
   if p_rec.scope = 'test.buffer.plugin' then
-    rejected('begin_buffer'); rejected('end_buffer');
+    rejected('begin_buffer'); rejected('end_buffer'); rejected('reset_session');
     logger.log('from plugin');
     raise_application_error(-20164, 'plugin failure');
   end if;
