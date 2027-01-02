@@ -683,6 +683,7 @@ The rules in `zpa-rules.json` look for technical errors, not for style:
 | `FunctionWithoutReturn` | Functions that can end without a return value |
 | `DeadCode` | Statements that are never reached |
 | `UnusedCursor` | Unused cursors in procedures and functions |
+| `UnusedVariable` | Unused local variables |
 | `DuplicateConditionIfElsif` | A condition repeated in the same IF |
 | `SameBranch` | Identical branches |
 | `ToDateWithoutFormat` | Date conversions that depend on NLS settings |

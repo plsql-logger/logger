@@ -1112,11 +1112,13 @@ as
     p_item_type in varchar2,
     p_log_null_items in boolean)
   is
-    l_app_session number;
-    l_app_id number;
-    l_log_null_item_yn varchar2(1);
-    l_item_type varchar2(30) := upper(p_item_type);
-    l_item_type_page_id number;
+    $if $$apex $then
+      l_app_session number;
+      l_app_id number;
+      l_log_null_item_yn varchar2(1);
+      l_item_type varchar2(30) := upper(p_item_type);
+      l_item_type_page_id number;
+    $end
   begin
     $if $$no_op $then
       null;
@@ -1677,9 +1679,10 @@ as
     p_level in logger_logs.logger_level%type default null)
   is
     pragma autonomous_transaction;
-    l_error varchar2(4000);
-    l_updated_text varchar2(32767);
-    l_updated_extra logger_logs.extra%type;
+    $if $$apex $then
+      l_updated_text varchar2(32767);
+      l_updated_extra logger_logs.extra%type;
+    $end
     l_main_id logger_logs.id%type;
     l_validating boolean := false;
   begin
@@ -1728,10 +1731,8 @@ as
             p_item_type => upper(p_item_type),
             p_log_null_items => p_log_null_items);
         $else
-          l_error := 'Error! Logger is not configured for APEX yet. ';
-
           log_internal(
-            p_text => l_error,
+            p_text => 'Error! Logger is not configured for APEX yet. ',
             p_log_level => nvl(p_level, logger.g_apex),
             p_scope => p_scope);
         $end
@@ -2768,7 +2769,6 @@ as
     p_name in varchar2,
     p_val in number)
   as
-    l_param logger.rec_param;
   begin
     $if $$no_op $then
       null;
@@ -2782,7 +2782,6 @@ as
     p_name in varchar2,
     p_val in date)
   as
-    l_param logger.rec_param;
   begin
     $if $$no_op $then
       null;
@@ -2796,7 +2795,6 @@ as
     p_name in varchar2,
     p_val in timestamp)
   as
-    l_param logger.rec_param;
   begin
     $if $$no_op $then
       null;
@@ -2810,7 +2808,6 @@ as
     p_name in varchar2,
     p_val in timestamp with time zone)
   as
-    l_param logger.rec_param;
   begin
     $if $$no_op $then
       null;
@@ -2824,7 +2821,6 @@ as
     p_name in varchar2,
     p_val in timestamp with local time zone)
   as
-    l_param logger.rec_param;
   begin
     $if $$no_op $then
       null;
@@ -2838,7 +2834,6 @@ as
     p_name in varchar2,
     p_val in boolean)
   as
-    l_param logger.rec_param;
   begin
     $if $$no_op $then
       null;

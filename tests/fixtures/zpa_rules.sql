@@ -10,6 +10,7 @@ create or replace package body zpa_rules is
   procedure rules(p_id number) is
     l_count number;
     l_date date;
+    l_unused number;
     cursor c_unused is select dummy from dual;
   begin
     if p_id = null then
