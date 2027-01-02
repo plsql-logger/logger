@@ -286,9 +286,27 @@ for round in new unchanged; do
     cat build.log; echo "Build needs GNU tools ($round directory)"; exit 1
   fi
 done
+refuse_portable() {
+  if PATH="$PWD/plain:$PATH" build_product portable; then echo "Accepted: $1"; exit 1; fi
+  grep -q 'Refusing unsafe or modified' build.log
+}
 mkdir portable/empty
-if PATH="$PWD/plain:$PATH" build_product portable; then false; fi
+refuse_portable 'new directory'
 rmdir portable/empty
+mode=$(stat -c %a portable/VERSION)
+chmod 600 portable/VERSION
+refuse_portable 'changed permissions'
+chmod "$mode" portable/VERSION
+# ".." after a symlink leaves the target of the link, not its parent.
+ln -s portable/docs jump
+if PATH="$PWD/plain:$PATH" build/build.sh --connect /@test --output-zip "$PWD/jump/../inside.zip" \
+    --output-dir portable >build.log 2>&1; then
+  echo 'Accepted a ZIP inside the output directory'; exit 1
+fi
+grep -q 'Refusing unsafe or modified' build.log
+[[ ! -e portable/inside.zip ]]
+rm jump
+PATH="$PWD/plain:$PATH" build_product portable
 if LC_ALL=C diff -r -x .logger-build -x '*.zip' expanded portable >diff.log; then false; fi
 grep -q 'Only in expanded: .sentinel' diff.log
 [[ $(wc -l <diff.log) == 1 ]]

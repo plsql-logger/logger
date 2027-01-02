@@ -184,38 +184,39 @@ sha256sum </dev/null >/dev/null 2>&1 || sha256=(shasum -a 256)
 output_digest() (
   set -o pipefail
   cd "$1" || exit 1
+  # A build contains only files and directories.
+  [[ -z "$(find . ! -type f ! -type d)" ]] || exit 1
   {
-    find . -type f ! -path ./.logger-build -exec "${sha256[@]}" {} + &&
-      find . ! -type f -print
-  } | sort | "${sha256[@]}"
+    {
+      find . -type f ! -path ./.logger-build -exec "${sha256[@]}" {} + &&
+        find . -type d
+    } | sort &&
+      # Types and permissions. ls sorts the names.
+      find . ! -path ./.logger-build -exec ls -ld {} + | cut -c 1-10
+  } | "${sha256[@]}"
 )
 
 # Absolute path without "." and "..". It does not have to exist.
-normalize_path() (
+# With "physical" symlinks are resolved first, as the system does it.
+resolve_path() (
   set -f
   IFS=/
   path=""
-  for part in $1; do
+  for part in $2; do
     case $part in
       ''|.) ;;
       ..) path=${path%/*} ;;
-      *) path="$path/$part" ;;
+      *)
+        path="$path/$part"
+        if [[ $1 == physical && -L "$path" ]]; then
+          path=$(readlink -f "$path") || exit 1
+          path=${path%/}
+        fi
+        ;;
     esac
   done
   printf '%s\n' "${path:-/}"
 )
-
-# The same path with all symlinks resolved.
-physical_path() {
-  local path="$1" rest=""
-  while [[ ! -e "$path" && ! -L "$path" ]]; do
-    rest="/${path##*/}$rest"
-    path=${path%/*}
-    path=${path:-/}
-  done
-  path=$(readlink -f "$path") || return 1
-  printf '%s\n' "${path%/}$rest"
-}
 
 check_output_dir() {
   local dir="$1" digest
@@ -233,10 +234,10 @@ check_output_dir() {
 if [[ -n "$OUTPUT_DIR" ]]; then
   [[ "$OUTPUT_DIR" = /* ]] || OUTPUT_DIR="$PWD/$OUTPUT_DIR"
   [[ "$OUTPUT_ZIP" = /* ]] || OUTPUT_ZIP="$PWD/$OUTPUT_ZIP"
-  OUTPUT_DIR=$(normalize_path "$OUTPUT_DIR")
-  resolved_dir=$(physical_path "$OUTPUT_DIR") || resolved_dir=""
+  resolved_dir=$(resolve_path physical "$OUTPUT_DIR") || resolved_dir=""
+  OUTPUT_DIR=$(resolve_path logical "$OUTPUT_DIR")
   # An unresolvable ZIP path counts as inside the directory.
-  resolved_zip=$(physical_path "$(normalize_path "$OUTPUT_ZIP")") || resolved_zip=$OUTPUT_DIR
+  resolved_zip=$(resolve_path physical "$OUTPUT_ZIP") || resolved_zip=$OUTPUT_DIR
   if [[ $OUTPUT_DIR == / || $OUTPUT_DIR != "$resolved_dir" ||
         $resolved_zip == "$OUTPUT_DIR" || $resolved_zip == "$OUTPUT_DIR"/* ]] || ! check_output_dir "$OUTPUT_DIR"; then
     echo "Refusing unsafe or modified output directory: $OUTPUT_DIR" >&2
