@@ -137,12 +137,25 @@ SQL_CLI="$(oracle_sql_cmd)" || exit 1
 
 # Start logging only after argument validation so --help and usage errors
 # do not leave empty log files behind.
+case ${OSTYPE:-} in
+  msys*|cygwin*) echo 'Note: the build is not tested in MSYS2, Git Bash or Cygwin. Use WSL if it fails.' >&2 ;;
+esac
 mkdir -p "$_LOG_DIR"
-_LOG_FILE=$(mktemp "$_LOG_DIR/${_BUILD_TIMESTAMP}_XXXXXXXX_build.log")
+_LOG_FILE="$_LOG_DIR/${_BUILD_TIMESTAMP}_$$_build.log"
+(umask 077; set -C; : >"$_LOG_FILE")
 cd "$_SCRIPT_DIR"
+# macOS ships Bash 3.2, which cannot wait for a process substitution.
+start_log() {
+  local pipe
+  pipe=$(mktemp -d)
+  mkfifo "$pipe/log"
+  tee -a "$_LOG_FILE" <"$pipe/log" &
+  log_pid=$!
+  exec >"$pipe/log" 2>&1
+  rm -r "$pipe"
+}
 exec 3>&1 4>&2
-exec > >(tee "$_LOG_FILE") 2>&1
-log_pid=$!
+start_log
 printf 'Logging to %s\n' "$_LOG_FILE"
 
 VERSION_MAJOR=$(echo "$VERSION_NUMBER" | cut -d'.' -f1)
@@ -165,10 +178,44 @@ if [ -z "$OUTPUT_DIR" ] && [ "$INCLUDE_RELEASE_FOLDER" = "Y" ]; then
 fi
 # The marker covers the complete tree, including hidden files and empty
 # directories. Never trust a marker alone or follow a destination symlink.
+# Older macOS versions have shasum instead of sha256sum.
+sha256=(sha256sum)
+sha256sum </dev/null >/dev/null 2>&1 || sha256=(shasum -a 256)
 output_digest() (
   set -o pipefail
   cd "$1" || exit 1
-  tar --sort=name --mtime=@0 --exclude=./.logger-build -cf - . | sha256sum
+  # A build contains only files and directories.
+  [[ -z "$(find . ! -type f ! -type d)" ]] || exit 1
+  {
+    {
+      find . -type f ! -path ./.logger-build -exec "${sha256[@]}" {} + &&
+        find . -type d
+    } | sort &&
+      # Types and permissions. ls sorts the names.
+      find . ! -path ./.logger-build -exec ls -ld {} + | cut -c 1-10
+  } | "${sha256[@]}"
+)
+
+# Absolute path without "." and "..". It does not have to exist.
+# With "physical" symlinks are resolved first, as the system does it.
+resolve_path() (
+  set -f
+  IFS=/
+  path=""
+  for part in $2; do
+    case $part in
+      ''|.) ;;
+      ..) path=${path%/*} ;;
+      *)
+        path="$path/$part"
+        if [[ $1 == physical && -L "$path" ]]; then
+          path=$(readlink -f "$path") || exit 1
+          path=${path%/}
+        fi
+        ;;
+    esac
+  done
+  printf '%s\n' "${path:-/}"
 )
 
 check_output_dir() {
@@ -185,9 +232,12 @@ check_output_dir() {
 }
 
 if [[ -n "$OUTPUT_DIR" ]]; then
-  resolved_dir=$(realpath -m "$OUTPUT_DIR")
-  resolved_zip=$(realpath -m "$OUTPUT_ZIP")
-  OUTPUT_DIR=$(realpath -ms "$OUTPUT_DIR")
+  [[ "$OUTPUT_DIR" = /* ]] || OUTPUT_DIR="$PWD/$OUTPUT_DIR"
+  [[ "$OUTPUT_ZIP" = /* ]] || OUTPUT_ZIP="$PWD/$OUTPUT_ZIP"
+  resolved_dir=$(resolve_path physical "$OUTPUT_DIR") || resolved_dir=""
+  OUTPUT_DIR=$(resolve_path logical "$OUTPUT_DIR")
+  # An unresolvable ZIP path counts as inside the directory.
+  resolved_zip=$(resolve_path physical "$OUTPUT_ZIP") || resolved_zip=$OUTPUT_DIR
   if [[ $OUTPUT_DIR == / || $OUTPUT_DIR != "$resolved_dir" ||
         $resolved_zip == "$OUTPUT_DIR" || $resolved_zip == "$OUTPUT_DIR"/* ]] || ! check_output_dir "$OUTPUT_DIR"; then
     echo "Refusing unsafe or modified output directory: $OUTPUT_DIR" >&2
@@ -424,7 +474,8 @@ EOF
 # shipping a body that differs by client.
 # SQLcl can add a blank line after the package body. Preserve internal
 # lines (including literals) and remove only the gap before the final slash.
-sed -i '/^end logger;$/ { n; /^$/d; }' "$NO_OP_PKB"
+sed '/^end logger;$/ { n; /^$/d; }' "$NO_OP_PKB" >"$NO_OP_PKB.tmp"
+mv "$NO_OP_PKB.tmp" "$NO_OP_PKB"
 
 # The preprocessor expands $$plsql_unit_owner to the build user.
 if grep -qi 'l_log_package_name' "$NO_OP_PKB"; then
@@ -532,8 +583,7 @@ elif [[ $? != 1 || ! -s "$_LOG_FILE" ]]; then
     echo "Error: cannot verify build log" >&2
     exit 1
 fi
-exec > >(tee -a "$_LOG_FILE") 2>&1
-log_pid=$!
+start_log
 
 
 # ─── Phase 4: Finalize — only reached on full success ─────────────────────────
@@ -567,19 +617,22 @@ cd "$RELEASE_FOLDER"
 zip -r "logger_$VERSION_NUMBER.zip" .
 cd "$START_DIR"
 
+# mv would move into an existing directory.
+exists() { [[ -e "$1" || -L "$1" ]]; }
+
 if [ -n "$OUTPUT_DIR" ]; then
   output_digest "$RELEASE_FOLDER" >"$RELEASE_FOLDER/.logger-build"
   mkdir -p "$(dirname "$OUTPUT_DIR")"
   # Move aside before verifying again. Only delete the verified private copy.
   staging=$(mktemp -d "$OUTPUT_DIR.stage.XXXXXX")
-  mv -T "$RELEASE_FOLDER" "$staging/new"
-  if [[ -e "$OUTPUT_DIR" || -L "$OUTPUT_DIR" ]]; then
-    mv -T "$OUTPUT_DIR" "$staging/old"
+  mv "$RELEASE_FOLDER" "$staging/new"
+  if exists "$OUTPUT_DIR"; then
+    mv "$OUTPUT_DIR" "$staging/old"
   fi
-  if ! check_output_dir "$staging/old" || ! mv -T "$staging/new" "$OUTPUT_DIR"; then
+  if ! check_output_dir "$staging/old" || exists "$OUTPUT_DIR" || ! mv "$staging/new" "$OUTPUT_DIR"; then
     echo "Cannot publish $OUTPUT_DIR. Recovery directory: $staging" >&2
-    if [[ -e "$staging/old" || -L "$staging/old" ]]; then
-      mv -Tn "$staging/old" "$OUTPUT_DIR"
+    if exists "$staging/old" && ! exists "$OUTPUT_DIR"; then
+      mv "$staging/old" "$OUTPUT_DIR"
     fi
     exit 1
   fi
@@ -591,7 +644,12 @@ FINAL_RELEASE_DIR="${OUTPUT_DIR:-$RELEASE_FOLDER}"
 mkdir -p "$(dirname "$OUTPUT_ZIP")"
 zip_tmp=$(mktemp "$OUTPUT_ZIP.tmp.XXXXXX")
 cp -p "$FINAL_RELEASE_DIR/logger_$VERSION_NUMBER.zip" "$zip_tmp"
-mv -T "$zip_tmp" "$OUTPUT_ZIP"
+if [[ -d "$OUTPUT_ZIP" ]]; then
+  rm -f "$zip_tmp"
+  echo "Error: $OUTPUT_ZIP is a directory" >&2
+  exit 1
+fi
+mv -f "$zip_tmp" "$OUTPUT_ZIP"
 echo "Artifact: $OUTPUT_ZIP"
 
 if [ -z "$OUTPUT_DIR" ]; then
