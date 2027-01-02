@@ -171,6 +171,10 @@ begin
     test_asserts.check_true('log function: returns non-null id', l_id is not null);
     test_asserts.check_true('log function: id exists in table',
       test_asserts.log_count(l_scope) = 1);
+    l_scope := unique_scope;
+    l_id := logger.log_info('info overload test', l_scope);
+    test_asserts.check_eq('log_info function: returns its row', l_id, test_asserts.last_row(l_scope).id);
+    test_asserts.check_eq('log_info function: level', test_asserts.last_row(l_scope).logger_level, logger.g_information);
   end;
 
   -- =========================================================================
@@ -249,6 +253,24 @@ begin
     test_asserts.check_eq('append_param boolean TRUE',   l_params(4).val, 'TRUE');
     test_asserts.check_eq('append_param boolean FALSE',  l_params(5).val, 'FALSE');
     test_asserts.check_null('append_param boolean NULL', l_params(6).val);
+  end;
+
+  declare
+    l_params logger.tab_param;
+    l_ts timestamp := timestamp '2024-01-15 13:14:15.123456';
+    l_tz timestamp with time zone := timestamp '2024-01-15 13:14:15.123456 +05:30';
+    l_local timestamp with local time zone := l_ts;
+    l_day varchar2(40) := to_char(l_ts, 'DD-MON-YYYY');
+  begin
+    logger.append_param(l_params, 'ts', l_ts);
+    logger.append_param(l_params, 'tz', l_tz);
+    logger.append_param(l_params, 'local', l_local);
+    test_asserts.check_true('append_param timestamp',
+      l_params(1).val like l_day || ' 13:14:15:123456%', l_params(1).val);
+    test_asserts.check_true('append_param timestamp with time zone',
+      l_params(2).val like l_day || ' 13:14:15:123456% +05:30', l_params(2).val);
+    test_asserts.check_true('append_param timestamp with local time zone',
+      l_params(3).val like l_day || ' 13:14:15:123456% ' || upper(sessiontimezone), l_params(3).val);
   end;
 
   -- Keep SQL BOOLEAN syntax out of the 19c compilation path.
@@ -429,6 +451,21 @@ begin
       test_asserts.pass('set_level: invalid level raises exception');
   end;
 
+  declare
+    l_last logger_logs.id%type;
+    l_count number;
+  begin
+    for r in (select column_value as name from table(sys.odcivarchar2list('SYS_CONTEXT', 'APEX'))) loop
+      logger.set_level(logger.g_warning);
+      select nvl(max(id), 0) into l_last from logger_logs;
+      logger.set_level(r.name);
+      test_asserts.check_eq('set_level: ' || r.name || ' maps to debug', logger.get_pref('LEVEL'), logger.g_debug_name);
+      select count(*) into l_count from logger_logs where id > l_last and logger_level = logger.g_warning
+        and text like 'Logger level: ' || r.name || ' is deprecated%';
+      test_asserts.check_true('set_level: ' || r.name || ' logs a warning', l_count = 1, l_count);
+    end loop;
+  end;
+
   -- =========================================================================
   test_asserts.section('short names and character codes');
   -- =========================================================================
@@ -455,6 +492,14 @@ begin
   test_asserts.check_eq('set_pref: custom pref stored', logger.get_pref('MY_KEY', 'MY_APP'), 'my_val');
   logger.del_pref('MY_APP', 'MY_KEY');
   test_asserts.check_null('del_pref: custom pref removed', logger.get_pref('MY_KEY', 'MY_APP'));
+  begin
+    logger.del_pref('logger', 'PURGE_AFTER_DAYS');
+    test_asserts.fail('del_pref: Logger preference did not raise');
+  exception
+    when others then
+      test_asserts.check_eq('del_pref: Logger preference rejected', sqlcode, -20001);
+  end;
+  test_asserts.check_not_null('del_pref: Logger preference kept', logger.get_pref('PURGE_AFTER_DAYS'));
 
   logger.set_pref('LOGGER', 'PURGE_AFTER_DAYS', '30');
   test_asserts.check_eq('set_pref: PURGE_AFTER_DAYS set',

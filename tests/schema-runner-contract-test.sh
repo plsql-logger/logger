@@ -275,7 +275,7 @@ for tool in sed mv realpath tar sha256sum mktemp; do
   cat >>"plain/$tool" <<'MOCK'
 case "$tool $*" in
   'sed -i'*|'mv -T'*|realpath*|'tar --'*|sha256sum*) echo "$tool: GNU option $1" >&2; exit 64 ;;
-  mktemp*X[!X]*) echo "$tool: suffix after XXXXXX" >&2; exit 64 ;;
+  mktemp*XXX*[!X]) echo "$tool: suffix after XXXXXX" >&2; exit 64 ;;
 esac
 exec "$real" "$@"
 MOCK
