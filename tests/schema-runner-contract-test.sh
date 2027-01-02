@@ -293,10 +293,9 @@ refuse_portable() {
 mkdir portable/empty
 refuse_portable 'new directory'
 rmdir portable/empty
-mode=$(stat -c %a portable/VERSION)
-chmod 600 portable/VERSION
+chmod u+x portable/VERSION
 refuse_portable 'changed permissions'
-chmod "$mode" portable/VERSION
+chmod u-x portable/VERSION
 # ".." after a symlink leaves the target of the link, not its parent.
 ln -s portable/docs jump
 if PATH="$PWD/plain:$PATH" build/build.sh --connect /@test --output-zip "$PWD/jump/../inside.zip" \
