@@ -98,6 +98,8 @@ as
   -- Reserved preference namespace.
   -- Note to developers: This is only for internal Logger code. Do not use this as part of your code.
   g_pref_type_logger constant logger_prefs.pref_type%type := 'LOGGER'; -- If this changes need to modify logger_prefs.sql as it has a dependancy.
+  -- log-to-aa extension
+  g_pref_type_logger_aa constant logger_prefs.pref_type%type := 'LOGGER_AA'; -- PBA 20200316
 
   -- The trigger checks this flag before accepting writes from set_pref.
   function can_update_logger_prefs return boolean
@@ -454,6 +456,17 @@ as
     p_name in varchar2,
     p_val in timestamp with local time zone);
 
+  -- PBA 20211230 added interval types to overloading
+  procedure append_param(
+    p_params in out nocopy logger.tab_param,
+    p_name in varchar2,
+    p_val in interval year to month);
+
+  procedure append_param(
+    p_params in out nocopy logger.tab_param,
+    p_name in varchar2,
+    p_val in interval day to second);
+
   procedure append_param(
     p_params in out nocopy logger.tab_param,
     p_name in varchar2,
@@ -493,6 +506,14 @@ as
 
   function tochar(
     p_val in timestamp with local time zone)
+    return varchar2;
+
+  function tochar(
+    p_val in interval year to month)
+    return varchar2;
+
+  function tochar(
+    p_val in interval day to second)
     return varchar2;
 
   function tochar(

@@ -256,3 +256,11 @@ begin
   end loop;
 end;
 /
+-- log-to-aa extension
+begin
+  insert into logger_prefs(pref_name, pref_value, pref_type) values ('LOGGER_AA_SIZE','100','LOGGER_AA');
+  insert into logger_prefs(pref_name, pref_value, pref_type) values ('LOGGER_AA_PREFIX','#','LOGGER_AA');
+  insert into logger_prefs(pref_name, pref_value, pref_type) values ('LOGGER_AA_SUFFIX','#','LOGGER_AA');
+  commit;
+end;
+/
