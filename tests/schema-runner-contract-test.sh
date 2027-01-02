@@ -268,6 +268,30 @@ echo keep >expanded/.sentinel
 if build_product expanded; then false; fi
 [[ $(<expanded/.sentinel) == keep ]]
 if unzip -Z1 product.zip | grep -Fxq .logger-build; then false; fi
+# macOS has no GNU tools: reject the options that its versions do not know.
+mkdir plain
+for tool in sed mv realpath tar sha256sum mktemp; do
+  printf '#!/usr/bin/env bash\ntool=%s real=%q\n' "$tool" "$(command -v "$tool")" >"plain/$tool"
+  cat >>"plain/$tool" <<'MOCK'
+case "$tool $*" in
+  'sed -i'*|'mv -T'*|realpath*|'tar --'*|sha256sum*) echo "$tool: GNU option $1" >&2; exit 64 ;;
+  mktemp*X[!X]*) echo "$tool: suffix after XXXXXX" >&2; exit 64 ;;
+esac
+exec "$real" "$@"
+MOCK
+done
+chmod +x plain/*
+for round in new unchanged; do
+  if ! PATH="$PWD/plain:$PATH" build_product portable; then
+    cat build.log; echo "Build needs GNU tools ($round directory)"; exit 1
+  fi
+done
+mkdir portable/empty
+if PATH="$PWD/plain:$PATH" build_product portable; then false; fi
+rmdir portable/empty
+if LC_ALL=C diff -r -x .logger-build -x '*.zip' expanded portable >diff.log; then false; fi
+grep -q 'Only in expanded: .sentinel' diff.log
+[[ $(wc -l <diff.log) == 1 ]]
 unzip -tq product.zip
 unzip -q product.zip -d offline
 # The legacy compatibility constant and procedures may stay in the API.

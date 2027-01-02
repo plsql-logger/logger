@@ -4,6 +4,36 @@
 
 Assembles the release artifact, validates the installation, and generates the uninstall script.
 
+To install Logger you do not need a build. Use the ZIP from
+[GitHub Releases](https://github.com/plsql-logger/logger/releases).
+
+## Requirements
+
+- Linux, macOS or WSL with Bash 3.2 or newer and `zip`. macOS needs no Homebrew packages.
+  The build is not tested in MSYS2, Git Bash or Cygwin.
+- SQLcl (`sql`, needs Java) or SQL*Plus on the PATH. SQLcl is preferred, `SQL_CLI` forces one.
+- An Oracle database with an empty schema that is used only for the build.
+
+Without a database, [Oracle Database Free](https://container-registry.oracle.com/ords/ocr/ba/database/free)
+runs as a container on Linux and on Macs with Intel or Apple silicon. `build-fresh.sh` starts one with Podman.
+
+## Quick start
+
+Create the schema once, connected as a DBA. Replace names, tablespaces and password:
+
+```sql
+@source/install/create_user.sql LOGGER_BUILD USERS TEMP "choose_a_password"
+```
+
+Then build from the repository root:
+
+```bash
+export LOGGER_CONNECT='logger_build/choose_a_password@//localhost:1521/FREEPDB1'
+./build/build.sh
+```
+
+The ZIP is in `releases/`. The schema is empty again and can be reused.
+
 ## Usage
 
 From the repository root, `make build` runs the build script with the
@@ -22,8 +52,8 @@ repository `VERSION` is the default. Override with `--version YY.N.patch` or
 is supported. Use `--output-dir PATH` for a dedicated expanded output
 directory. Use a new or empty directory, or an unchanged previous build.
 The hidden .logger-build checksum covers the expanded tree and stays out of
-the ZIP. Symlinks and modified targets are rejected. Keep the output ZIP
-outside this directory. Expanded builds use GNU tar, coreutils and sha256sum.
+the ZIP. Symlinks and modified targets are rejected. This includes paths below
+`/tmp` on macOS, use `/private/tmp` there. Keep the output ZIP outside this directory.
 
 ## What it does
 
@@ -127,8 +157,7 @@ and notes before publishing manually.
 ## Notes
 
 - Both build entrypoints can be run from any directory.
-- `build.sh` requires an Oracle SQL client (`sql` or `sqlplus`; SQLcl preferred when both exist, `SQL_CLI` forces one) and `zip` on the PATH
-- `build-fresh.sh` starts Oracle's official Free image directly through Podman, then runs `build.sh` on the host. The host therefore needs `podman`, a real Oracle SQL client (`sql` or `sqlplus`), and `zip` on the PATH.
+- `build-fresh.sh` starts Oracle's official Free image directly through Podman, then runs `build.sh` on the host. The host needs `podman` in addition to the [requirements](#requirements).
 - Successful builds remove their schema objects. The build creates no application context. After failure inspect the disposable schema before retrying.
 - `SQL_CONNECTION` can use a wallet: `/@//host:port/service`
 - The build always assembles in a temp directory; `--output-zip` / `--output-dir` only control which final artifacts are kept.
