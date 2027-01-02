@@ -1533,6 +1533,15 @@ actually ran and preserve the first failure.
   missing preference. Only the test that deliberately deletes the row
   restores NONE. Preserve the existing failure status on a client error.
 
+- **Static analysis.** Check the PL/SQL sources with ZPA before the database
+  tests. It parses the complete packages and evaluates conditional compilation.
+  Enable only rules for technical errors. Style rules would cause changes
+  without a benefit. Leave out unused variables, transaction control and
+  dynamic SQL for now because they report existing or intended code. Download
+  a pinned version with a checksum instead of adding a build dependency. ZPA
+  accepts unknown rule names and empty input, so each run also checks a file
+  with one error per rule and the number of files.
+
 ### Regression tests on existing databases
 
 - **Session settings.** Running the same four tests with both decimal
