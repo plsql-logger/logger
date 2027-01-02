@@ -3,15 +3,17 @@
 # no network: java, curl and ZPA itself are replaced.
 set -euo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+version=$(sed -n 's/^version=//p' "$repo/tests/lint-sql.sh")
+[[ -n $version ]] || { echo 'No ZPA version in lint-sql.sh'; exit 1; }
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
-mkdir -p "$root/bin" "$root/repo/tests" "$root/zpa-cli-3.3.0/bin"
+mkdir -p "$root/bin" "$root/repo/tests" "$root/zpa-cli-$version/bin"
 cp -R "$repo/source" "$root/repo/"
 cp -R "$repo/tests/fixtures" "$repo/tests/zpa-rules.json" "$root/repo/tests/"
 cp "$repo/Makefile" "$repo/.gitignore" "$root/repo/"
 export MOCK="$root"
 
-cat >"$root/zpa-cli-3.3.0/bin/zpa-cli" <<'EOF'
+cat >"$root/zpa-cli-$version/bin/zpa-cli" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$MOCK/calls"
 if [[ $* == *zpa_rules.sql* ]]; then
@@ -34,8 +36,8 @@ echo download >>"$MOCK/downloads"
 while [[ $1 != -o ]]; do shift; done
 cp "$MOCK/${SERVED:-zpa.zip}" "$2"
 EOF
-chmod +x "$root"/bin/* "$root/zpa-cli-3.3.0/bin/zpa-cli"
-(cd "$root" && zip -qr zpa.zip zpa-cli-3.3.0)
+chmod +x "$root"/bin/* "$root/zpa-cli-$version/bin/zpa-cli"
+(cd "$root" && zip -qr zpa.zip zpa-cli-$version)
 echo broken >"$root/broken.zip"
 if command -v sha256sum >/dev/null; then sum=$(sha256sum "$root/zpa.zip"); else sum=$(shasum -a 256 "$root/zpa.zip"); fi
 sed "s/^sha256=.*/sha256=${sum%% *}/" "$repo/tests/lint-sql.sh" >"$root/repo/tests/lint-sql.sh"
@@ -62,7 +64,7 @@ expect_failure 'Checksum does not match' SERVED=broken.zip
 tests/lint-sql.sh >"$root/log"
 tests/lint-sql.sh >"$root/log"
 [[ $(wc -l <"$root/downloads") -eq 1 ]]
-echo damaged >tests/cache/zpa-cli-3.3.0.zip
+echo damaged >tests/cache/zpa-cli-$version.zip
 tests/lint-sql.sh >"$root/log"
 [[ $(wc -l <"$root/downloads") -eq 2 ]]
 
@@ -79,6 +81,12 @@ expect_failure 'Failed (APEX, plugin and debug)' FAIL_FLAG=logger_debug:true
 expect_failure 'Failed (regular)' ANALYZED=1
 expect_failure 'findings in zpa_rules.sql differ' LOST_RULE=DeadCode
 if FAIL_FLAG=logger_debug:true make lint-sql >"$root/log" 2>&1; then echo 'make hides a failed lint'; exit 1; fi
-rm -r source/packages
-expect_failure 'Logger sources not found' A=b
+for file in logger.pks logger.pkb; do
+  mv "source/packages/$file" "$root/saved"
+  expect_failure "Missing or empty: source/packages/$file" A=b
+  : >"source/packages/$file"
+  expect_failure "Missing or empty: source/packages/$file" A=b
+  mv "$root/saved" "source/packages/$file"
+done
+tests/lint-sql.sh >"$root/log"
 echo 'PL/SQL lint contract test passed'

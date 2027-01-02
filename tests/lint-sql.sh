@@ -53,7 +53,9 @@ while IFS= read -r file; do
   count=$((count + 1))
 done < <(git ls-files --cached --others --exclude-standard -- source \
   ':!source/install' ':!source/scripts' ':!source/procedures/validate_logger.sql' | sort -u)
-[[ $files == *,packages/logger.pks,* || $files == *,packages/logger.pks ]] || die 'Logger sources not found'
+for file in packages/logger.pks packages/logger.pkb; do
+  [[ -s source/$file && $files, == *",$file,"* ]] || die "Missing or empty: source/$file"
+done
 
 check() {
   local profile="$1" flags="$2"
