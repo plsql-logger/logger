@@ -40,6 +40,8 @@ jobs:
           fi
       - name: Run shell contracts
         run: make test-contracts
+      - name: Check PL/SQL with ZPA
+        run: JAVA_HOME="$JAVA_HOME_21_X64" make lint-sql
 
   oracle:
     name: Oracle Free (upgrade and fresh install)
