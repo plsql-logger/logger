@@ -43,7 +43,8 @@ plugin, or add-on without weakening the core should generally live there.
 
 Run `make help` from the repository root for [optional build and test
 shortcuts](tests/README.md#make-shortcuts). Start with `make test-contracts`
-to check the shell scripts without Oracle.
+to check the shell scripts without Oracle and `make lint-sql` for the
+[PL/SQL lint](tests/README.md#plsql-lint).
 
 1. Create a branch from the current default branch.
 2. Change source files under `source/`; do not edit generated release artifacts.
@@ -55,8 +56,8 @@ to check the shell scripts without Oracle.
 6. Run the checks appropriate to the change before opening a pull request.
 
 Public pushes and pull requests to `main` run the
-[shell contracts](tests/README.md#shell-contracts), then build and test
-on Oracle Free. Private repositories require a manual run, which uses
+[shell contracts](tests/README.md#shell-contracts) and the PL/SQL lint,
+then build and test on Oracle Free. Private repositories require a manual run, which uses
 the owner's Actions allowance. See [CI coverage](tests/README.md#github-actions)
 for what still needs separate verification.
 

@@ -1,6 +1,6 @@
 # The runners manage their own builds. Never run them concurrently on one schema.
 .NOTPARALLEL:
-.PHONY: help build test test-full test-performance test-contracts lint
+.PHONY: help build test test-full test-performance test-contracts lint lint-shell lint-sql
 
 help: ## Show these commands
 	@awk -F ': ## ' '/^[a-z-]+: ## / {printf "  make %-18s %s\n", $$1, $$2}' Makefile
@@ -27,5 +27,11 @@ test-contracts: ## Run shell contracts without Oracle
 		bash "$$test"; \
 	done
 
-lint: ## Check Bash scripts with ShellCheck
+lint: ## Run both lint checks
+lint: lint-shell lint-sql
+
+lint-shell: ## Check Bash scripts with ShellCheck
 	@shellcheck -s bash -S warning -x -P tests:build:tests/lib build/*.sh tests/*.sh tests/lib/*.sh
+
+lint-sql: ## Check PL/SQL with ZPA (Java 21)
+	@./tests/lint-sql.sh

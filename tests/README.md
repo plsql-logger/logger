@@ -29,7 +29,9 @@ additional options such as `--release-zip`.
 | Command | What it runs | Required connection |
 | --- | --- | --- |
 | `make test-contracts` | [Shell contracts](#shell-contracts) | None |
-| `make lint` | ShellCheck on the Bash scripts (warnings and errors) | None |
+| `make lint` | Both checks below | None |
+| `make lint-shell` | ShellCheck on the Bash scripts (warnings and errors) | None |
+| `make lint-sql` | [ZPA on the PL/SQL sources](#plsql-lint) | None |
 | `make build` | Release ZIP build via `build/build.sh` | `LOGGER_CONNECT` |
 | `make test` | [Functional tests](#one-empty-schema) | `LOGGER_CONNECT` |
 | `make test-performance` | Performance tests in one schema | `LOGGER_CONNECT` |
@@ -637,7 +639,7 @@ the jobs. This consumes Actions minutes. Check the remaining allowance
 first. Job timeouts are 10 minutes for contracts and 45 for Oracle Free.
 Manual runs never create releases.
 
-After the shell contracts pass, a standard Ubuntu runner uses SQLcl and
+After the shell contracts and the [PL/SQL lint](#plsql-lint) pass, a standard Ubuntu runner uses SQLcl and
 Podman to run both [admin scenarios](#admin-integration-tests) on a disposable
 Oracle Free database. To reproduce the database job locally, run:
 
@@ -664,6 +666,43 @@ and stop on the first failure. To run one check directly, use
 GitHub Actions runs `make test-contracts` on Ubuntu without database credentials.
 A simulated SQL client exercises CLI routing and packaging, including the
 offline documentation checks. Run the Oracle suites above for SQL behavior.
+
+## PL/SQL lint
+
+`make lint-sql` or `tests/lint-sql.sh` checks the sources with
+[ZPA](https://github.com/felipebz/zpa), without a database. It needs Git, `curl`, `unzip` and
+Java 21 or newer from `JAVA_HOME` or the PATH. The first run downloads the ZPA command line to
+`tests/cache/`. Every run verifies its checksum. Building and using Logger does not need ZPA.
+
+The rules in `zpa-rules.json` look for technical errors, not for style:
+
+| Rule | Finds |
+| --- | --- |
+| `ComparisonWithNull` | Comparisons such as `= null` that are never true |
+| `NotInWithNull` | `NOT IN` lists with NULL |
+| `FunctionWithoutReturn` | Functions that can end without a return value |
+| `DeadCode` | Statements that are never reached |
+| `UnusedCursor` | Unused cursors in procedures and functions |
+| `UnusedVariable` | Unused local variables |
+| `DuplicateConditionIfElsif` | A condition repeated in the same IF |
+| `SameBranch` | Identical branches |
+| `ToDateWithoutFormat` | Date conversions that depend on NLS settings |
+| `ParsingError` | Code that ZPA cannot parse |
+
+Each run checks all files under `source/` for Oracle 19c, once as a regular installation and once
+with APEX, plugin and debug code. New files are included. A green run does not cover:
+
+- `source/install/`, `source/scripts/` and `validate_logger.sql`. They contain SQL*Plus variables
+  or placeholders of the build.
+- the no-op variant, whose disabled code causes many findings
+- other flag combinations, types of columns, privileges and runtime behavior
+
+`fixtures/zpa_rules.sql` contains one error for each rule. The run fails if ZPA misses one, because
+ZPA ignores unknown rule names.
+
+To update ZPA, change `version` and `sha256` in `tests/lint-sql.sh`. Rules that are not listed are
+active in ZPA. Add new ones to `zpa-rules.json` as `off`, or as `blocker` with an example in the
+fixture.
 
 ## Focused installation guards
 
